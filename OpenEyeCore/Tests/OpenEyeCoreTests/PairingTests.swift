@@ -86,7 +86,7 @@ final class PairingTests: XCTestCase {
         assertFails(.expired) { try QRPayload(text: text, now: wall + 120) }
         // Horloges décalées de 30 s au plus ; au-delà, durée anormale.
         XCTAssertNoThrow(try QRPayload(text: text, now: wall - 30))
-        assertFails(.invalidQR) { try QRPayload(text: text, now: wall - 31) }
+        assertFails(.clockSkew) { try QRPayload(text: text, now: wall - 31) }
     }
 
     func testMalformedQRIsRejected() throws {

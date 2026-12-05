@@ -131,7 +131,9 @@ final class ParentSession: ObservableObject {
             qr = try QRPayload(text: text.trimmingCharacters(in: .whitespacesAndNewlines),
                                now: UInt64(Date().timeIntervalSince1970))
         } catch PairingError.expired {
-            return fail("QR expiré : affichez un nouveau QR sur le Mac.", to: .unpaired)
+            return fail("QR expiré : affichez un nouveau QR sur le Mac (ou vérifiez que l'heure de l'iPhone est exacte).", to: .unpaired)
+        } catch PairingError.clockSkew {
+            return fail("L'heure de cet iPhone est décalée par rapport au Mac : réglez-la sur automatique (Réglages > Général > Date et heure).", to: .unpaired)
         } catch {
             return fail("Ce QR n'est pas un QR d'appairage OpenEye valide.", to: .unpaired)
         }
@@ -534,6 +536,11 @@ final class ParentSession: ObservableObject {
         case .session:
             if sessionReady {
                 // Perte de contact : causes multiples possibles, on ne conclut rien de plus.
+                // Une commande en cours est abandonnée : ses boutons ne doivent pas rester bloqués.
+                command = nil
+                commandDeadline = nil
+                commandInFlight = false
+                anchorRequestedAt = nil
                 channel?.close()
                 channel = nil
                 renderer.clear()

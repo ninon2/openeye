@@ -31,6 +31,10 @@ public enum Limits {
     /// Durée de vie d'un QR d'appairage, en secondes (STRIDE S4).
     public static let pairingLifetimeSeconds: UInt64 = 120
 
+    /// Paquets invalides tolérés d'un pair avant toute session : au-delà, sa connexion est coupée
+    /// (le QR et l'appairage en cours restent intacts).
+    public static let maxPreSessionRejects = 3
+
     // MARK: Vidéo (tâche 26)
 
     /// Nombre maximal de fragments d'une image : 64 × 16 Kio = 1 Mio (STRIDE D3).

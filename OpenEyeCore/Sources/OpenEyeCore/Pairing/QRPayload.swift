@@ -6,6 +6,8 @@ public enum PairingError: Error, Equatable, Sendable {
     case invalidState
     case invalidQR
     case expired
+    /// Expiration trop lointaine : l'horloge de l'iPhone est en retard sur celle du Mac (ou le QR est hostile).
+    case clockSkew
     case wrongPairing
     case invalidKey
     case invalidMAC
@@ -54,9 +56,10 @@ public struct QRPayload {
 
         let expiry = bytes[49..<57].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         guard now < expiry else { throw PairingError.expired }
-        // Une durée anormalement longue est refusée, à la tolérance d'horloge près.
+        // Une durée anormalement longue est refusée, à la tolérance d'horloge près. On la distingue d'un QR
+        // mal formé : le plus souvent, c'est l'horloge de l'iPhone qui est décalée.
         guard expiry - now <= Limits.pairingLifetimeSeconds + Limits.clockToleranceMilliseconds / 1_000 else {
-            throw PairingError.invalidQR
+            throw PairingError.clockSkew
         }
         guard let macIdentity = try? P256.Signing.PublicKey(x963Representation: Data(bytes[57..<122])) else {
             throw PairingError.invalidKey

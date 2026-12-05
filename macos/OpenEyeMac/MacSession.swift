@@ -53,6 +53,9 @@ final class MacSession: ObservableObject {
     /// Délai du Hello après connexion, puis de l'Auth après le Challenge (STRIDE D2, E2).
     private var connectionDeadline: ContinuousClock.Instant?
     private var isEnding = false
+    /// Paquets invalides reçus de la connexion en cours avant toute session, et coupure déjà programmée.
+    private var rejectsThisConnection = 0
+    private var rejectDisconnect: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
 
     init(signer: MacSigner) {
@@ -121,10 +124,10 @@ final class MacSession: ObservableObject {
             parent = key
             finishPairing(status: "iPhone appairé (\(key.shortFingerprint))")
         } catch PairingError.refusedByUser {
-            sendReject()
+            sendReject(countsAsInvalid: false)
             finishPairing(status: "Codes différents : appairage refusé")
         } catch {
-            sendReject()
+            sendReject(countsAsInvalid: false)
             finishPairing(status: "Appairage échoué : recommencez avec un nouveau QR")
         }
         // Laisse partir le dernier message avant de couper.
@@ -154,6 +157,7 @@ final class MacSession: ObservableObject {
 
     private func connected() {
         isConnected = true
+        rejectsThisConnection = 0
         connectionDeadline = clock.now.advanced(by: Limits.helloTimeout)
     }
 
@@ -540,13 +544,27 @@ final class MacSession: ObservableObject {
         if lastHeartbeat.duration(to: now) >= Limits.heartbeatPeriod { sendHeartbeat() }
     }
 
-    private func sendReject() {
-        if let header = try? FrameHeader(type: .reject, sessionID: 0, counter: 0, bodyLength: 1),
+    /// Refuse un paquet. Un pair inconnu ne peut pas faire travailler le Mac sans limite : un seul Reject par
+    /// connexion, une seule coupure programmée à la fois, et la connexion tombe au 3e paquet invalide.
+    /// Le QR et l'appairage en cours ne sont pas touchés par ce compteur.
+    /// `countsAsInvalid: false` : refus voulu du Mac (codes différents), pas un paquet hostile.
+    private func sendReject(countsAsInvalid: Bool = true) {
+        if countsAsInvalid { rejectsThisConnection += 1 }
+        if !countsAsInvalid || rejectsThisConnection == 1,
+           let header = try? FrameHeader(type: .reject, sessionID: 0, counter: 0, bodyLength: 1),
            let packet = try? FrameCodec.encode(header: header, body: Data([0])) {
             link.send(packet)
         }
-        Task {
+        guard channel == nil else { return }
+        if rejectsThisConnection >= Limits.maxPreSessionRejects {
+            rejectsThisConnection = 0
+            link.disconnect()
+            return
+        }
+        guard rejectDisconnect == nil, pairing == nil else { return }
+        rejectDisconnect = Task {
             try? await Task.sleep(for: .milliseconds(300))
+            rejectDisconnect = nil
             if self.channel == nil && self.pairing == nil { self.link.disconnect() }
         }
     }
