@@ -133,8 +133,7 @@ private struct PairingPanel: View {
                         #if DEBUG
                         // Essai sur simulateur iOS uniquement (pas de caméra). Absent des builds Release.
                         Button("Copier le texte du QR (debug)") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(text, forType: .string)
+                            copyQRSecret(text)
                         }
                         .font(.caption)
                         #endif
@@ -229,3 +228,22 @@ private struct JournalPanel: View {
         }
     }
 }
+
+#if DEBUG
+/// Le QR contient le secret d'appairage : on le marque « confidentiel » (ignoré par les historiques
+/// de presse-papiers) et on l'efface après 60 s, sauf si l'utilisateur a copié autre chose entre-temps.
+@MainActor
+private func copyQRSecret(_ text: String) {
+    let pasteboard = NSPasteboard.general
+    pasteboard.clearContents()
+    let item = NSPasteboardItem()
+    item.setString(text, forType: .string)
+    item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+    pasteboard.writeObjects([item])
+    let count = pasteboard.changeCount
+    Task { @MainActor in
+        try? await Task.sleep(for: .seconds(60))
+        if pasteboard.changeCount == count { pasteboard.clearContents() }
+    }
+}
+#endif

@@ -34,7 +34,7 @@ Cette commande ne fonctionne que sur le simulateur : elle ne contourne pas le Fa
 
 | Étape | Où | Action |
 |---|---|---|
-| 1 | Mac | « Appairer l'iPhone du parent », puis « Copier le texte du QR (debug) ». **120 s pour scanner.** |
+| 1 | Mac | « Appairer l'iPhone du parent », puis « Copier le texte du QR (debug) ». **120 s pour scanner.** Le texte copié contient le secret du QR : il est marqué confidentiel (ignoré par les historiques de presse-papiers) et effacé après 60 s. Ne le collez nulle part ailleurs. |
 | 2 | iPhone | « Scanner le QR », clic dans le champ, ⌘V, « Valider » |
 | 3 | Terminal | Commande « visage reconnu » au carré gris Face ID |
 | 4 | Les deux | Comparer les 6 chiffres, puis « Les codes correspondent » sur chaque appareil, dans l'ordre voulu. **5 min** à partir du « Valider ». |
