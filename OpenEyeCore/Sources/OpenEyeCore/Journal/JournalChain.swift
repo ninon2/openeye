@@ -36,6 +36,8 @@ public enum JournalError: Error, Equatable, Sendable {
     /// Le fichier ne se découpe pas en entrées valides. Position 1-indexée de l'entrée fautive.
     case malformed(position: Int)
     case badData
+    /// L'écriture sur disque a échoué : l'entrée n'a pas été ajoutée.
+    case writeFailed
 }
 
 /// Une entrée : `corps = seq(8) ‖ ts(8) ‖ code(1) ‖ dataLen(2) ‖ data ‖ prevHash(32)`, puis `sig(64)`.

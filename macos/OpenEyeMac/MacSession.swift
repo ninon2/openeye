@@ -112,9 +112,13 @@ final class MacSession: ObservableObject {
             // La clé est enregistrée AVANT d'annoncer l'acceptation : si le Keychain refuse,
             // le parent reçoit un refus au lieu d'un appairage que le Mac ne connaît pas.
             try ParentStore.save(key)
+            // La clé du parent doit figurer au journal : sans elle, les preuves Face ID seraient invérifiables.
+            guard journal.append(.paired, data: JournalData.paired(parent: key)) else {
+                ParentStore.delete()
+                throw PairingError.invalidState
+            }
             link.send(accept)
             parent = key
-            journal.append(.paired, data: JournalData.paired(parent: key))
             finishPairing(status: "iPhone appairé (\(key.shortFingerprint))")
         } catch PairingError.refusedByUser {
             sendReject()
@@ -260,10 +264,15 @@ final class MacSession: ObservableObject {
         splitter = FrameSplitter()
         framesSent = 0
         phase = .streaming
-        journal.append(.sessionOpened, data: JournalData.sessionOpened(
+        // Pas de trace, pas de visionnage : la preuve Face ID doit être écrite AVANT toute capture.
+        guard journal.append(.sessionOpened, data: JournalData.sessionOpened(
             sessionID: channel.sessionID, transcriptHash: session.transcriptHash,
             parentSignature: session.parentSignature
-        ))
+        )) else {
+            status = "Journal inaccessible : rien n'est partagé"
+            Task { await end(.error, notifyPeer: true) }
+            return
+        }
         seal(.sessionReady)
 
         guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
@@ -305,9 +314,14 @@ final class MacSession: ObservableObject {
                 return
             }
             startTask = nil
+            // La capture vient de démarrer : si elle ne peut pas être journalisée, on l'arrête aussitôt.
+            guard journal.append(.captureStarted, data: JournalData.capture(sessionID: channel.sessionID)) else {
+                status = "Journal inaccessible : partage arrêté"
+                await end(.error, notifyPeer: true)
+                return
+            }
             captureState = .running
             isCapturing = true
-            journal.append(.captureStarted, data: JournalData.capture(sessionID: channel.sessionID))
             status = "Écran partagé avec le parent"
             sendHeartbeat()
         }
@@ -375,7 +389,12 @@ final class MacSession: ObservableObject {
             seal(.cmdResult, payload: CommandResult(status: .refused).payload)
             return
         }
-        journal.append(kind.journalEvent, data: JournalData.command(command, sessionID: sessionID))
+        // Journal PUIS action : sans trace de la commande signée, rien n'est exécuté.
+        guard journal.append(kind.journalEvent, data: JournalData.command(command, sessionID: sessionID)) else {
+            status = "Commande refusée : journal inaccessible"
+            seal(.cmdResult, payload: CommandResult(status: .refused).payload)
+            return
+        }
         switch kind {
         case .lock:
             let endsAt = wallClockMilliseconds() + UInt64(duration) * 1_000
