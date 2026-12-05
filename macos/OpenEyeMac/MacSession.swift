@@ -71,7 +71,8 @@ final class MacSession: ObservableObject {
 
         journal.append(.appStarted)
         link.start()
-        status = parent == nil ? "Aucun iPhone appairé" : "Prêt : en attente de l'iPhone du parent"
+        status = signer.notice
+            ?? (parent == nil ? "Aucun iPhone appairé" : "Prêt : en attente de l'iPhone du parent")
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
