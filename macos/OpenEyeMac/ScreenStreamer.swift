@@ -213,8 +213,9 @@ final class ScreenStreamer: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         let length = CMBlockBufferGetDataLength(block)
         guard length > 0 else { return nil }
         var data = Data(count: length)
-        let status = data.withUnsafeMutableBytes { raw in
-            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: raw.baseAddress!)
+        let status = data.withUnsafeMutableBytes { raw -> OSStatus in
+            guard let base = raw.baseAddress else { return kCMBlockBufferStructureAllocationFailedErr }
+            return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: base)
         }
         return status == kCMBlockBufferNoErr ? data : nil
     }
