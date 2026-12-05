@@ -21,12 +21,14 @@ enum Keychain {
         #endif
     }
 
+    /// Remplacement atomique : l'ancienne valeur n'est jamais supprimée avant que la nouvelle soit écrite.
+    /// (Supprimer puis ajouter perdait l'ancre du journal ou la clé du Mac si l'ajout échouait.)
     static func save(_ data: Data, account: String) throws {
-        delete(account: account)
-        var item = query(account: account)
-        item[kSecValueData] = data
-        item[kSecAttrAccessible] = accessibility
-        let status = SecItemAdd(item as CFDictionary, nil)
+        let attributes: [CFString: Any] = [kSecValueData: data, kSecAttrAccessible: accessibility]
+        var status = SecItemUpdate(query(account: account) as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query(account: account).merging(attributes) { $1 } as CFDictionary, nil)
+        }
         guard status == errSecSuccess else { throw Failure.status(status) }
     }
 
@@ -97,7 +99,7 @@ struct ParentSigner: Signer {
         #endif
     }
 
-    /// Nouvelle clé pour un nouvel appairage : l'ancienne est détruite.
+    /// Nouvelle clé pour un nouvel appairage : elle remplace l'ancienne seulement une fois écrite.
     static func create() throws -> ParentSigner {
         #if targetEnvironment(simulator)
         let key = P256.Signing.PrivateKey()
