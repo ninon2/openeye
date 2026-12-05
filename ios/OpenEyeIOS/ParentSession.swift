@@ -380,9 +380,17 @@ final class ParentSession: ObservableObject {
         // Ancre : la plus haute tête vue, datée par l'horloge de l'iPhone.
         guard mayReplaceAnchor, heartbeat.journalSeq > 0 else { return }
         if heartbeat.journalSeq > (AnchorStore.load()?.seq ?? 0) {
-            AnchorStore.save(JournalAnchor(
-                seq: heartbeat.journalSeq, hash: heartbeat.journalHead, receivedAt: wallClockMilliseconds()
-            ))
+            do {
+                try AnchorStore.save(JournalAnchor(
+                    seq: heartbeat.journalSeq, hash: heartbeat.journalHead, receivedAt: wallClockMilliseconds()
+                ))
+            } catch {
+                // Sans ancre, une suppression du journal ne serait plus détectée : le parent doit le savoir.
+                mayReplaceAnchor = false
+                if journalNotice == nil {
+                    journalNotice = "Vérification du journal impossible : l'ancre n'a pas pu être enregistrée sur l'iPhone."
+                }
+            }
         }
     }
 

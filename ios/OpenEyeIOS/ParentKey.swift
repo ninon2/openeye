@@ -158,8 +158,8 @@ enum AnchorStore {
         Keychain.load(account: account).flatMap { try? JSONDecoder().decode(JournalAnchor.self, from: $0) }
     }
 
-    static func save(_ anchor: JournalAnchor) {
-        if let data = try? JSONEncoder().encode(anchor) { try? Keychain.save(data, account: account) }
+    static func save(_ anchor: JournalAnchor) throws {
+        try Keychain.save(JSONEncoder().encode(anchor), account: account)
     }
 
     static func delete() {
