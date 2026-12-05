@@ -30,7 +30,6 @@ public final class SecureChannel {
     private var receiveKey: SymmetricKey?
     private var lastSent: UInt64
     private var lastAccepted: UInt64 = 0
-    private var lastReceivedTimestamp: UInt64 = 0
     private var failures: [ContinuousClock.Instant] = []
 
     public var isClosed: Bool { sendKey == nil || receiveKey == nil }
@@ -101,9 +100,11 @@ public final class SecureChannel {
     private func decrypt(
         _ packet: Data, key: SymmetricKey, allowed: Set<FrameType>, wallClock: UInt64
     ) throws -> SecureMessage {
-        // Étapes 1 à 4 : forme du paquet.
+        // Étapes 1 à 4 : forme du paquet. Tout type chiffré est accepté ICI : le filtre `allowed` ne s'applique
+        // qu'après l'authentification. Sinon un paquet légitime mais « pas attendu maintenant » n'avancerait pas
+        // `lastAccepted` alors que l'émetteur a déjà consommé son compteur : tous les suivants seraient refusés.
         let peer: Sender = localRole == .mac ? .iphone : .mac
-        let frame = try FrameCodec.decode(packet, from: peer, allowed: allowed)
+        let frame = try FrameCodec.decode(packet, from: peer, allowed: Self.encryptedTypes)
         guard frame.header.type.isEncrypted else { throw FrameError.unexpectedType }
 
         // Étape 5 : bonne session.
@@ -127,18 +128,23 @@ public final class SecureChannel {
         lastAccepted = frame.header.counter
 
         // Étape 9 : fraîcheur. Chaque corps chiffré commence par un horodatage (taille garantie par bodySize).
+        // L'ordre est déjà garanti par le compteur : exiger un horodatage croissant ferait rejeter tout un flux
+        // après un simple recul de l'horloge murale (ajustement réseau). Seul l'écart avec notre horloge compte.
         let timestamp = body.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         let gap = timestamp > wallClock ? timestamp - wallClock : wallClock - timestamp
-        guard gap <= Limits.clockToleranceMilliseconds, timestamp >= lastReceivedTimestamp else {
-            throw ChannelError.badTimestamp
-        }
-        lastReceivedTimestamp = timestamp
+        guard gap <= Limits.clockToleranceMilliseconds else { throw ChannelError.badTimestamp }
+
+        // Le paquet est authentique et son compteur consommé : seulement maintenant, on peut le refuser
+        // parce qu'il n'est pas attendu dans l'état courant.
+        guard allowed.contains(frame.header.type) else { throw FrameError.unexpectedType }
         return SecureMessage(
             type: frame.header.type, timestamp: timestamp, payload: Data(body.dropFirst(8))
         )
     }
 
     // MARK: - Aides
+
+    private static let encryptedTypes = Set(FrameType.allCases.filter(\.isEncrypted))
 
     private func activeKey(_ key: SymmetricKey?, now: ContinuousClock.Instant) throws -> SymmetricKey {
         guard let key else { throw ChannelError.closed }

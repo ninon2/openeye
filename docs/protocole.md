@@ -208,17 +208,19 @@ Chaque étape **jette** le paquet en cas d'échec. Rien n'est modifié dans l'é
 
 1. Taille totale ≥ 24 et ≤ 65 536.
 2. `magic == "OE"`, `ver == 0x01`.
-3. `typ` connu **et attendu dans l'état courant** (par exemple pas de `VideoFragment` avant `SessionReady`, pas de `Hello` pendant une session). Sens correct.
+3. `typ` connu, chiffré pendant une session, dans le bon sens. Le contrôle « attendu dans l'état courant » a lieu à l'étape 10, après authentification.
 4. `len` == taille totale − 24 (− 16 si chiffré).
 5. Pour typ ≥ 0x10 : `sessionID` == session courante.
 6. Pour typ ≥ 0x10 : `counter == dernierAccepté + 1` (transport fiable et ordonné, voir architecture §6). Sinon, le paquet est jeté (pas de fermeture immédiate).
 7. Pour typ ≥ 0x10 : `AES.GCM.open(sealedBox, using: clé_du_sens, authenticating: en-tête)`.
 8. **Seulement maintenant** : `dernierAccepté = counter`.
-9. Analyser le corps avec ses bornes de type. Vérifier `|maintenant − ts| ≤ 30 s` et `ts ≥ dernier ts reçu` de ce pair.
+9. Analyser le corps avec ses bornes de type. Vérifier `|maintenant − ts| ≤ 30 s`. Aucun ordre n'est exigé entre les horodatages : le compteur garantit déjà l'ordre, et l'horloge murale peut reculer (ajustement réseau).
+10. Vérifier que `typ` est attendu dans l'état courant (par exemple pas de `VideoFragment` avant `SessionReady`). Un paquet authentique mais non attendu est refusé et compté comme un échec, **mais son compteur est consommé** : l'émetteur l'a déjà utilisé, et les paquets suivants doivent rester acceptés.
 
 **Pourquoi cet ordre :**
 
 - Les étapes 1 à 6 sont des comparaisons quasi gratuites : un flot de paquets invalides ne coûte presque rien.
+- Le type attendu n'est contrôlé qu'**après** l'authentification (étape 10). Avant, un paquet légitime arrivé trop tôt ou trop tard (réponse tardive à une demande abandonnée) n'avancerait pas le compteur, et tous les suivants seraient refusés.
 - On ne met à jour le compteur **qu'après** l'authentification (étape 8). Sinon, un attaquant pourrait envoyer un faux paquet avec un compteur énorme et bloquer tous les vrais paquets suivants.
 
 **Compteur d'échecs :** pendant une session établie, **tout rejet** (étapes 1 à 7 et 9) compte comme un échec. Au 20e échec en 10 s, la session est fermée (`Close`, clés effacées) et l'incident est journalisé une seule fois (`AUTH_FAILURES`).
