@@ -108,8 +108,10 @@ final class MacSession: ObservableObject {
         guard let pairing else { return }
         do {
             let (accept, key) = try pairing.confirm(codesMatch: codesMatch, now: clock.now)
-            link.send(accept)
+            // La clé est enregistrée AVANT d'annoncer l'acceptation : si le Keychain refuse,
+            // le parent reçoit un refus au lieu d'un appairage que le Mac ne connaît pas.
             try ParentStore.save(key)
+            link.send(accept)
             parent = key
             journal.append(.paired, data: JournalData.paired(parent: key))
             finishPairing(status: "iPhone appairé (\(key.shortFingerprint))")
