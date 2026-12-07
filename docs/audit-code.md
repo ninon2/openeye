@@ -67,26 +67,28 @@ Les correctifs F1, F5, F6 et F7 viennent d'un audit antérieur (bilan du 27/11) 
 - **Correction :** l'ordre est déjà garanti par le compteur. Seul l'écart de 30 s avec l'horloge locale reste contrôlé (`docs/protocole.md` §4.4, étape 9).
 - **Test :** `testClockStepBackwardsIsTolerated` (remplace `testTimestampCannotGoBackwards`).
 
-## 3 bis. Constats sur le code caméra (relecture du 07/12, **non corrigés**)
+## 3 bis. Constats sur le code caméra (relecture du 07/12, corrigés)
 
 ### C1. Le texte d'autorisation caméra de macOS est faux (importante)
 
 - **Où :** `NSCameraUsageDescription` dans `macos/OpenEyeMac/Info.plist`.
 - **Problème :** il annonce une caméra montrée « seulement quand il la demande (Face ID), pour une durée limitée ». Le code l'ouvre automatiquement à chaque visionnage, pendant toute sa durée (60 min au plus). La personne supervisée consent donc sur une description inexacte. Des commentaires de `ScreenStreamer.swift` (« activation signée », « désactivée par défaut ») sont périmés de la même façon.
-- **Correction proposée :** réécrire le texte et les commentaires. À rapprocher de l'analyse RGPD et de la validation écrite de l'encadrant pour la caméra continue.
+- **Correction :** le texte macOS décrit désormais la caméra ouverte pendant tout le visionnage ; le texte Face ID de l'iPhone mentionne la caméra ; les commentaires périmés sont corrigés. **Reste à faire (A) :** l'analyse RGPD et la validation écrite de l'encadrant pour la caméra continue.
+- **Test :** aucun (texte).
 
 ### C2. L'activation de la caméra n'est pas journalisée (moyenne)
 
 - **Où :** `MacSession.startCamera`, `JournalEvent`.
 - **Problème :** aucun événement du journal ne dit que la caméra a été partagée. Le journal ne permet pas de distinguer un visionnage avec caméra d'un visionnage écran seul (accès refusé).
-- **Correction proposée :** ajouter les événements « caméra démarrée / arrêtée » au format du journal et à `docs/journal.md`, avec la même règle qu'en A4 (pas de trace, pas de caméra).
+- **Correction :** nouveaux événements `CAMERA_STARTED` (0x0B) et `CAMERA_STOPPED` (0x0C), décrits dans `docs/journal.md`. L'entrée est écrite avant que les images ne partent ; si elle échoue, la caméra n'est pas partagée. La mire de test n'est pas journalisée. Un journal contenant ces codes est illisible par une version antérieure de l'app Mac, qui le met de côté.
+- **Test :** `CameraJournalTests` (format et vérification ; la règle d'écriture dans l'app n'est pas testée).
 
 ### C3. Démarrage de la caméra concurrent d'un arrêt (moyenne)
 
 - **Où :** `MacSession.startCamera`, lancé dans une tâche séparée.
 - **Problème :** `startCamera` ne vérifie pas que le visionnage qui l'a lancé est toujours en cours. S'il reprend pendant `end()` (après l'attente de l'autorisation ou de l'ouverture), alors que `streamer` n'est pas encore à `nil`, il peut brancher la caméra sur un flux en cours d'arrêt et laisser `cameraActive` à `true` : au visionnage suivant, la caméra ne démarre plus. S'il reprend pendant un **nouveau** visionnage et n'a pas obtenu de caméra, son `stopCamera()` coupe celle du nouveau.
-- **Correction proposée :** mémoriser le `streamer` au lancement et exiger après chaque attente `phase == .streaming && streamer === celui du lancement`.
-- **Nature du constat :** déduit de la lecture de l'ordonnancement, non reproduit.
+- **Correction :** `startCamera(for:)` reçoit le flux du visionnage et vérifie après chaque attente qu'il est toujours en cours ; sinon il ne touche à rien. La caméra n'est plus ouverte si le visionnage s'est arrêté pendant la demande d'accès.
+- **Test :** aucun. Constat déduit de la lecture de l'ordonnancement, non reproduit : à essayer en arrêtant le partage pendant la demande d'accès caméra, puis en rouvrant un visionnage.
 
 ## 4. Failles mineures
 

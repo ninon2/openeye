@@ -13,6 +13,9 @@ public enum JournalEvent: UInt8, CaseIterable, Sendable {
     case permissionDenied = 0x08
     case authFailures = 0x09
     case purgeCheckpoint = 0x0A
+    /// Images réelles de la caméra partagées avec le parent (jamais la mire de test).
+    case cameraStarted = 0x0B
+    case cameraStopped = 0x0C
     case lock = 0x20
     case unlock = 0x21
 
@@ -25,7 +28,7 @@ public enum JournalEvent: UInt8, CaseIterable, Sendable {
         case .revoked: return 32
         case .sessionOpened: return 8 + 32 + 64
         case .sessionClosed: return 8 + 1
-        case .captureStarted, .captureStopped: return 8
+        case .captureStarted, .captureStopped, .cameraStarted, .cameraStopped: return 8
         case .authFailures: return 2
         case .purgeCheckpoint: return 8 + 32 + 1 + 65
         }
@@ -67,7 +70,8 @@ public struct JournalEntry: Equatable, Sendable {
     /// Identifiant de session pour les événements qui en portent un.
     public var sessionID: UInt64? {
         switch event {
-        case .sessionOpened, .sessionClosed, .captureStarted, .captureStopped, .lock, .unlock:
+        case .sessionOpened, .sessionClosed, .captureStarted, .captureStopped, .cameraStarted, .cameraStopped,
+             .lock, .unlock:
             return data.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         default:
             return nil

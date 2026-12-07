@@ -8,7 +8,7 @@
 		<string>_openeye._udp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>OpenEye montre la caméra au parent seulement quand il la demande (Face ID), pour une durée limitée, avec un indicateur visible.</string>
+	<string>Pendant chaque visionnage autorisé par le parent (Face ID), OpenEye lui montre en direct la caméra en même temps que l’écran, du début à la fin (60 minutes au plus). Un bandeau rouge l’indique. Rien n’est enregistré.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>OpenEye utilise le réseau local pour communiquer avec l’appareil appairé.</string>
 	<key>NSScreenCaptureUsageDescription</key>

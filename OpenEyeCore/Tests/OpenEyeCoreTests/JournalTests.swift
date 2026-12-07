@@ -275,3 +275,32 @@ final class DurableJournalTests: XCTestCase {
         XCTAssertEqual(journal.chain.entries, before)
     }
 }
+
+/// C2 : le partage de la caméra laisse une trace signée, distincte de celle de l'écran.
+final class CameraJournalTests: XCTestCase {
+    private let mac = TestSigner()
+    private let t0: UInt64 = 1_700_000_000_000
+
+    func testCameraEventsSurviveARoundTripAndVerify() throws {
+        var journal = JournalChain()
+        try journal.append(.cameraStarted, data: JournalData.capture(sessionID: 7), timestamp: t0, signer: mac)
+        try journal.append(.cameraStopped, data: JournalData.capture(sessionID: 7), timestamp: t0 + 1, signer: mac)
+        let reloaded = try JournalChain(encoded: journal.encoded)
+        XCTAssertEqual(reloaded.entries.map(\.event), [.cameraStarted, .cameraStopped])
+        XCTAssertEqual(reloaded.entries.map(\.sessionID), [7, 7])
+        XCTAssertEqual(JournalChain.verify(reloaded.entries, macIdentity: mac.publicKey), .valid(entries: 2))
+    }
+
+    /// Les codes sont écrits dans le fichier : ils ne doivent jamais changer.
+    func testCameraEventCodesAreStable() {
+        XCTAssertEqual(JournalEvent.cameraStarted.rawValue, 0x0B)
+        XCTAssertEqual(JournalEvent.cameraStopped.rawValue, 0x0C)
+    }
+
+    func testCameraEventRequiresASessionID() {
+        var journal = JournalChain()
+        XCTAssertThrowsError(try journal.append(.cameraStarted, timestamp: t0, signer: mac)) {
+            XCTAssertEqual($0 as? JournalError, .badData)
+        }
+    }
+}

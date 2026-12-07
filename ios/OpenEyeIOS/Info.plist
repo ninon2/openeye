@@ -10,7 +10,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>OpenEye utilise la caméra pour lire le QR code d’appairage affiché sur le Mac.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>OpenEye utilise Face ID pour autoriser chaque visionnage de l’écran du Mac et chaque commande envoyée.</string>
+	<string>OpenEye utilise Face ID pour autoriser chaque visionnage de l’écran et de la caméra du Mac et chaque commande envoyée.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>OpenEye utilise le réseau local pour communiquer avec l’appareil appairé.</string>
 </dict>

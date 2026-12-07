@@ -20,7 +20,7 @@ enum CaptureError: Error {
     case encoder(OSStatus)
 }
 
-/// Capture de l'écran principal, sans audio ni webcam, puis encodage H.264 matériel
+/// Capture de l'écran principal, sans audio, avec la caméra en vignette, puis encodage H.264 matériel
 /// (docs/architecture.md §7). Ne conserve aucune image : chacune est livrée puis libérée.
 final class ScreenStreamer: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let queue = DispatchQueue(label: "openeye.capture")
@@ -36,7 +36,7 @@ final class ScreenStreamer: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private let gate = NSLock()
     private var inFlight = 0
     private var skipUntilKeyFrame = false
-    /// Caméra incrustée en vignette, seulement pendant une activation demandée par le parent. Sur `queue`.
+    /// Caméra incrustée en vignette pendant le visionnage. Sur `queue`.
     private var cameraFeed: CameraFeed?
     private var compositor: VignetteCompositor?
     #if DEBUG
@@ -387,7 +387,7 @@ extension ScreenStreamer {
 }
 #endif
 
-// MARK: - Caméra (extension webcam, désactivée par défaut)
+// MARK: - Caméra (extension webcam : ouverte pendant tout le visionnage)
 
 /// Source d'images caméra lue par l'encodeur : seule la DERNIÈRE image est gardée, en mémoire.
 protocol CameraFeed: AnyObject, Sendable {
@@ -395,7 +395,7 @@ protocol CameraFeed: AnyObject, Sendable {
     func stop()
 }
 
-/// Webcam du Mac, ouverte seulement pendant une activation signée par le parent.
+/// Webcam du Mac, ouverte du début à la fin de chaque visionnage (autorisé par Face ID), jamais en dehors.
 /// 640 × 480 au plus (minimisation), sans micro, rien n'est enregistré. macOS allume aussi son voyant vert.
 final class CameraSource: NSObject, CameraFeed, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     private let session = AVCaptureSession()

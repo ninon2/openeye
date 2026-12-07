@@ -76,6 +76,8 @@ extension JournalEvent {
         case .sessionClosed: return "Visionnage fermé"
         case .captureStarted: return "Capture démarrée"
         case .captureStopped: return "Capture arrêtée"
+        case .cameraStarted: return "Caméra partagée avec le parent"
+        case .cameraStopped: return "Partage de la caméra arrêté"
         case .permissionDenied: return "Autorisation de capture refusée"
         case .authFailures: return "Paquets invalides en rafale"
         case .purgeCheckpoint: return "Purge des entrées de plus de 30 jours"

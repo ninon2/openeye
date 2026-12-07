@@ -55,6 +55,8 @@ final class MacSession: ObservableObject {
     private var startTask: Task<Void, Never>?
     private var splitter = FrameSplitter()
     private var captureState = CaptureState.stopped
+    /// Vrai entre les entrées « caméra partagée » et « partage de la caméra arrêté » du journal.
+    private var cameraJournaled = false
     private var waitingForKeyFrame = false
     private var anchorRequestAllowed = false
     private var lastKeepalive: ContinuousClock.Instant
@@ -357,7 +359,7 @@ final class MacSession: ObservableObject {
             isCapturing = true
             // Écran ET caméra pendant tout le visionnage : qui est devant le Mac, et ce qu'il fait.
             // Tâche séparée : un arrêt n'attend jamais la réponse à la demande d'accès caméra.
-            Task { await startCamera() }
+            Task { await startCamera(for: streamer) }
             status = testPattern ? "Mire de test partagée avec le parent (votre écran n'est pas envoyé)"
                 : "Écran partagé avec le parent"
             sendHeartbeat()
@@ -456,8 +458,11 @@ final class MacSession: ObservableObject {
 
     /// Autorisation macOS d'abord (l'enfant voit la demande), puis caméra réelle, en vignette.
     /// Refus : mire caméra en Debug, écran seul en Release. Rien n'est enregistré.
-    private func startCamera() async {
-        guard streamer != nil, !cameraActive else { return }
+    /// `current` est le flux du visionnage qui demande la caméra : après chaque attente, on vérifie qu'il est
+    /// toujours en cours. Sinon on ne touche à rien : `end()` a déjà éteint la caméra, et un visionnage
+    /// plus récent gère la sienne.
+    private func startCamera(for current: ScreenStreamer) async {
+        guard isViewing(current), !cameraActive else { return }
         // Bandeau mis à jour AVANT d'ouvrir la caméra : l'enfant est prévenu d'abord.
         indicator.setCamera(true)
         cameraActive = true
@@ -465,20 +470,40 @@ final class MacSession: ObservableObject {
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
             allowed = await AVCaptureDevice.requestAccess(for: .video)
         }
+        // Visionnage terminé pendant la demande d'accès : la caméra n'est pas ouverte du tout.
+        guard isViewing(current) else { return }
         var feed: CameraFeed? = allowed ? await Task.detached { CameraSource.start() }.value : nil
+        guard isViewing(current) else {
+            feed?.stop()
+            return
+        }
         #if DEBUG
         if feed == nil {
             feed = CameraTestPattern()
             cameraIsTestPattern = true
         }
         #endif
-        // Visionnage terminé pendant l'attente, ou caméra indisponible (Release) : écran seul.
-        guard let feed, cameraActive, let streamer else {
-            feed?.stop()
+        guard let feed else {
+            // Caméra indisponible (Release) : écran seul.
             stopCamera()
             return
         }
-        streamer.setCamera(feed)
+        // Images réelles : la trace est écrite AVANT qu'elles ne partent. La mire n'est pas la caméra.
+        if feed is CameraSource {
+            guard let sessionID,
+                  journal.append(.cameraStarted, data: JournalData.capture(sessionID: sessionID))
+            else {
+                feed.stop()
+                stopCamera()
+                return
+            }
+            cameraJournaled = true
+        }
+        current.setCamera(feed)
+    }
+
+    private func isViewing(_ current: ScreenStreamer) -> Bool {
+        phase == .streaming && streamer === current
     }
 
     /// Caméra coupée PUIS bandeau remis à « écran seul » : jamais de caméra sans bandeau qui l'annonce.
@@ -487,6 +512,10 @@ final class MacSession: ObservableObject {
         cameraActive = false
         cameraIsTestPattern = false
         indicator.setCamera(false)
+        if cameraJournaled, let sessionID {
+            journal.append(.cameraStopped, data: JournalData.capture(sessionID: sessionID))
+        }
+        cameraJournaled = false
     }
 
     /// Image encodée : VideoParams avant chaque image clé, puis fragments chiffrés.

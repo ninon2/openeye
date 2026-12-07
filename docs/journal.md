@@ -19,6 +19,7 @@ Pouvoir prouver **qui a regardé, quand**, et **quand la supervision a été cou
 | 0x08 | PERMISSION_DENIED | — |
 | 0x09 | AUTH_FAILURES | Nombre (2), regroupé sur 10 s |
 | 0x0A | PURGE_CHECKPOINT | seq (8) et hash (32) de la dernière entrée purgée, hasKey (1), `P_pub` en vigueur juste après elle (65, ou 65 zéros si hasKey = 0) |
+| 0x0B | CAMERA_STARTED / 0x0C CAMERA_STOPPED | sessionID (8). Écrit seulement pour des images réelles de la caméra, **avant** qu'elles ne partent : sans trace, pas de caméra |
 | 0x20 / 0x21 | LOCK / UNLOCK (extension) | sessionID (8), durée (4), `nC` (32), `sigP` (64) |
 
 **Jamais dans le journal :** images, noms, nom de l'ordinateur, adresses réseau, clés privées ou de session, contenu de l'écran.
