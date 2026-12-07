@@ -9,6 +9,8 @@ Relecture ligne à ligne du Core, de l'app Mac et de l'app iPhone, faite par Cla
 - **Non relu à fond :** les vues SwiftUI, `QRScannerView`, les fichiers de projet Xcode, la CI.
 - **Méthode :** lecture du code, puis recoupement avec `docs/protocole.md`, `docs/stride.md` et les tests existants. Aucune exécution : la relecture a eu lieu sur une machine Linux, sans Swift ni Xcode.
 
+**Mise à jour du 07/12 :** la première relecture portait sur `main`, qui ne contenait pas le travail du 27/11 (PR #12 à #15 fusionnées les unes dans les autres, pas dans `main`). Ce travail est maintenant fusionné dans la branche des correctifs, et le code caméra et mire a été relu : voir la section 3 bis.
+
 **Limite importante :** rien de ce qui est décrit ici n'a été compilé ni exécuté. Chaque correctif doit être validé par ⌘U et par un essai sur simulateur avant fusion.
 
 ## 2. Résumé
@@ -65,6 +67,27 @@ Les correctifs F1, F5, F6 et F7 viennent d'un audit antérieur (bilan du 27/11) 
 - **Correction :** l'ordre est déjà garanti par le compteur. Seul l'écart de 30 s avec l'horloge locale reste contrôlé (`docs/protocole.md` §4.4, étape 9).
 - **Test :** `testClockStepBackwardsIsTolerated` (remplace `testTimestampCannotGoBackwards`).
 
+## 3 bis. Constats sur le code caméra (relecture du 07/12, **non corrigés**)
+
+### C1. Le texte d'autorisation caméra de macOS est faux (importante)
+
+- **Où :** `NSCameraUsageDescription` dans `macos/OpenEyeMac/Info.plist`.
+- **Problème :** il annonce une caméra montrée « seulement quand il la demande (Face ID), pour une durée limitée ». Le code l'ouvre automatiquement à chaque visionnage, pendant toute sa durée (60 min au plus). La personne supervisée consent donc sur une description inexacte. Des commentaires de `ScreenStreamer.swift` (« activation signée », « désactivée par défaut ») sont périmés de la même façon.
+- **Correction proposée :** réécrire le texte et les commentaires. À rapprocher de l'analyse RGPD et de la validation écrite de l'encadrant pour la caméra continue.
+
+### C2. L'activation de la caméra n'est pas journalisée (moyenne)
+
+- **Où :** `MacSession.startCamera`, `JournalEvent`.
+- **Problème :** aucun événement du journal ne dit que la caméra a été partagée. Le journal ne permet pas de distinguer un visionnage avec caméra d'un visionnage écran seul (accès refusé).
+- **Correction proposée :** ajouter les événements « caméra démarrée / arrêtée » au format du journal et à `docs/journal.md`, avec la même règle qu'en A4 (pas de trace, pas de caméra).
+
+### C3. Démarrage de la caméra concurrent d'un arrêt (moyenne)
+
+- **Où :** `MacSession.startCamera`, lancé dans une tâche séparée.
+- **Problème :** `startCamera` ne vérifie pas que le visionnage qui l'a lancé est toujours en cours. S'il reprend pendant `end()` (après l'attente de l'autorisation ou de l'ouverture), alors que `streamer` n'est pas encore à `nil`, il peut brancher la caméra sur un flux en cours d'arrêt et laisser `cameraActive` à `true` : au visionnage suivant, la caméra ne démarre plus. S'il reprend pendant un **nouveau** visionnage et n'a pas obtenu de caméra, son `stopCamera()` coupe celle du nouveau.
+- **Correction proposée :** mémoriser le `streamer` au lancement et exiger après chaque attente `phase == .streaming && streamer === celui du lancement`.
+- **Nature du constat :** déduit de la lecture de l'ordonnancement, non reproduit.
+
 ## 4. Failles mineures
 
 - **M1, déni de service sur la connexion unique du Mac.** Un appareil à portée pouvait occuper l'unique connexion ou brûler le QR avec un HMAC faux, et chaque paquet invalide lançait une tâche d'attente de 300 ms. Correction : un seul `Reject` par connexion, une seule coupure programmée à la fois, coupure de la connexion au 3ᵉ paquet invalide (`Limits.maxPreSessionRejects`), sans toucher au QR en cours. Le fait qu'une demande d'appairage invalide brûle le QR reste voulu (`Pairing.swift`).
@@ -92,6 +115,6 @@ Les correctifs F1, F5, F6 et F7 viennent d'un audit antérieur (bilan du 27/11) 
 
 ## 7. Avant fusion
 
-1. Lancer ⌘U (Core et deux apps) : les 126 tests existants doivent rester verts, avec les nouveaux.
-2. Rejouer sur simulateur : appairage, visionnage, Verrouiller/Déverrouiller, coupure de liaison pendant une commande, relance de l'app Mac et de l'app iPhone (A2, A3).
+1. Lancer ⌘U et compiler les deux apps : les tests existants (131 au 27/11) doivent rester verts, avec les nouveaux.
+2. Rejouer sur simulateur : caméra en vignette, arrêt pendant la demande d'accès caméra (C3), appairage, visionnage, Verrouiller/Déverrouiller, coupure de liaison pendant une commande, relance de l'app Mac et de l'app iPhone (A2, A3).
 3. Faire relire par A les changements du canal chiffré (A1, A5) et de `docs/protocole.md` §4.4, qui est la partie la plus sensible.
