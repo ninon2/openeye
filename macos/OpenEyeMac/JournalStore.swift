@@ -6,20 +6,21 @@ import OpenEyeCore
 @MainActor
 final class JournalStore: ObservableObject {
     @Published private(set) var entries: [JournalEntry] = []
-    /// Message affiché si l'ancien fichier était illisible.
+    /// Message affiché si l'ancien fichier était illisible, ou si le journal n'est plus écrit.
     @Published private(set) var warning: String?
 
-    private var chain = JournalChain()
+    private let journal: DurableJournal
     private let signer: MacSigner
-    private let fileURL: URL
 
     init(signer: MacSigner) {
         self.signer = signer
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("OpenEye", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        fileURL = folder.appendingPathComponent("journal.bin")
+        let fileURL = folder.appendingPathComponent("journal.bin")
 
+        var chain = JournalChain()
+        var warning: String?
         if let data = try? Data(contentsOf: fileURL) {
             do {
                 chain = try JournalChain(encoded: data)
@@ -30,37 +31,38 @@ final class JournalStore: ObservableObject {
                 warning = "L'ancien journal était illisible : il a été mis de côté et un nouveau a commencé."
             }
         }
+        // Écriture atomique : une coupure laisse l'ancien fichier complet.
+        let journal = DurableJournal(chain: chain, signer: signer) { try $0.write(to: fileURL, options: [.atomic]) }
         // Purge des entrées de plus de 30 jours, écrite en un remplacement atomique.
-        try? chain.purge(now: wallClockMilliseconds(), signer: signer)
-        entries = chain.entries
-        persist()
-    }
-
-    var head: (seq: UInt64, hash: Data) { chain.head }
-
-    func append(_ event: JournalEvent, data: Data = Data()) {
-        do {
-            try chain.append(event, data: data, timestamp: wallClockMilliseconds(), signer: signer)
-            entries = chain.entries
-            persist()
-        } catch {
-            warning = "Impossible d'écrire dans le journal."
-        }
-    }
-
-    func anchorProof(seq: UInt64) -> JournalAnchorProof { chain.anchorProof(seq: seq) }
-
-    func verify() -> JournalVerification {
-        JournalChain.verify(chain.entries, macIdentity: signer.publicKey)
-    }
-
-    /// Écriture atomique : une coupure laisse l'ancien fichier complet.
-    private func persist() {
-        do {
-            try chain.encoded.write(to: fileURL, options: [.atomic])
-        } catch {
+        try? journal.purge(now: wallClockMilliseconds())
+        if (try? journal.chain.encoded.write(to: fileURL, options: [.atomic])) == nil {
             warning = "Impossible d'enregistrer le journal."
         }
+        self.journal = journal
+        self.warning = warning
+        entries = journal.chain.entries
+    }
+
+    var head: (seq: UInt64, hash: Data) { journal.chain.head }
+
+    /// Renvoie faux si l'entrée n'a PAS pu être écrite : l'appelant ne doit alors pas agir (ouvrir une session,
+    /// verrouiller). Une action sans trace dans le journal romprait la promesse de transparence.
+    @discardableResult
+    func append(_ event: JournalEvent, data: Data = Data()) -> Bool {
+        do {
+            try journal.append(event, data: data, timestamp: wallClockMilliseconds())
+            entries = journal.chain.entries
+            return true
+        } catch {
+            warning = "Impossible d'écrire dans le journal."
+            return false
+        }
+    }
+
+    func anchorProof(seq: UInt64) -> JournalAnchorProof { journal.chain.anchorProof(seq: seq) }
+
+    func verify() -> JournalVerification {
+        JournalChain.verify(journal.chain.entries, macIdentity: signer.publicKey)
     }
 }
 
@@ -74,6 +76,8 @@ extension JournalEvent {
         case .sessionClosed: return "Visionnage fermé"
         case .captureStarted: return "Capture démarrée"
         case .captureStopped: return "Capture arrêtée"
+        case .cameraStarted: return "Caméra partagée avec le parent"
+        case .cameraStopped: return "Partage de la caméra arrêté"
         case .permissionDenied: return "Autorisation de capture refusée"
         case .authFailures: return "Paquets invalides en rafale"
         case .purgeCheckpoint: return "Purge des entrées de plus de 30 jours"

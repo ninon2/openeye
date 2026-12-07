@@ -191,3 +191,116 @@ final class JournalTests: XCTestCase {
         XCTAssertTrue(FrameType.journalAnchorProof.bodySize.contains(8 + proof.payload.count))
     }
 }
+
+/// A4 : le journal est écrit AVANT d'agir, et un échec d'écriture ne laisse aucune trace en mémoire.
+final class DurableJournalTests: XCTestCase {
+    private struct DiskFull: Error {}
+
+    private let mac = TestSigner()
+    private let t0: UInt64 = 1_700_000_000_000
+
+    /// Faux disque : garde le dernier fichier écrit, et peut tomber en panne.
+    private final class Disk {
+        var file = Data()
+        var failing = false
+        func write(_ data: Data) throws {
+            if failing { throw DiskFull() }
+            file = data
+        }
+    }
+
+    private func makeJournal(_ disk: Disk) -> DurableJournal {
+        DurableJournal(chain: JournalChain(), signer: mac, write: disk.write)
+    }
+
+    func testEntryIsWrittenBeforeAppendReturns() throws {
+        let disk = Disk()
+        let journal = makeJournal(disk)
+        try journal.append(.appStarted, timestamp: t0)
+        let onDisk = try JournalChain(encoded: disk.file)
+        XCTAssertEqual(onDisk.entries, journal.chain.entries)
+        XCTAssertEqual(onDisk.head.seq, 1)
+    }
+
+    func testFailedWriteLeavesNoTrace() throws {
+        let disk = Disk()
+        let journal = makeJournal(disk)
+        try journal.append(.appStarted, timestamp: t0)
+        let head = journal.chain.head
+
+        disk.failing = true
+        XCTAssertThrowsError(try journal.append(.captureStarted, data: JournalData.capture(sessionID: 1), timestamp: t0 + 1)) {
+            XCTAssertEqual($0 as? JournalError, .writeFailed)
+        }
+        // La tête annoncée au parent n'a pas avancé, et le fichier est resté celui d'avant.
+        XCTAssertEqual(journal.chain.head.seq, head.seq)
+        XCTAssertEqual(journal.chain.head.hash, head.hash)
+        XCTAssertEqual(try JournalChain(encoded: disk.file).head.seq, 1)
+    }
+
+    func testJournalContinuesCleanlyAfterAFailedWrite() throws {
+        let disk = Disk()
+        let journal = makeJournal(disk)
+        try journal.append(.appStarted, timestamp: t0)
+        disk.failing = true
+        XCTAssertThrowsError(try journal.append(.appStarted, timestamp: t0 + 1))
+        disk.failing = false
+        try journal.append(.permissionDenied, timestamp: t0 + 2)
+        // Pas de trou ni de doublon dans la chaîne.
+        XCTAssertEqual(
+            JournalChain.verify(try JournalChain(encoded: disk.file).entries, macIdentity: mac.publicKey),
+            .valid(entries: 2)
+        )
+    }
+
+    func testBadDataIsStillReportedAsSuch() {
+        let journal = makeJournal(Disk())
+        XCTAssertThrowsError(try journal.append(.paired, data: Data(), timestamp: t0)) {
+            XCTAssertEqual($0 as? JournalError, .badData)
+        }
+    }
+
+    func testFailedPurgeKeepsTheOldJournal() throws {
+        let disk = Disk()
+        let journal = makeJournal(disk)
+        let day: UInt64 = 24 * 3_600 * 1_000
+        try journal.append(.appStarted, timestamp: t0)
+        try journal.append(.appStarted, timestamp: t0 + 40 * day)
+        let before = journal.chain.entries
+
+        disk.failing = true
+        XCTAssertThrowsError(try journal.purge(now: t0 + 41 * day)) {
+            XCTAssertEqual($0 as? JournalError, .writeFailed)
+        }
+        XCTAssertEqual(journal.chain.entries, before)
+    }
+}
+
+/// C2 : le partage de la caméra laisse une trace signée, distincte de celle de l'écran.
+final class CameraJournalTests: XCTestCase {
+    private let mac = TestSigner()
+    private let t0: UInt64 = 1_700_000_000_000
+
+    func testCameraEventsSurviveARoundTripAndVerify() throws {
+        var journal = JournalChain()
+        try journal.append(.cameraStarted, data: JournalData.capture(sessionID: 7), timestamp: t0, signer: mac)
+        try journal.append(.cameraStopped, data: JournalData.capture(sessionID: 7), timestamp: t0 + 1, signer: mac)
+        let reloaded = try JournalChain(encoded: journal.encoded)
+        XCTAssertEqual(reloaded.entries.map(\.event), [.cameraStarted, .cameraStopped])
+        XCTAssertEqual(reloaded.entries.map(\.sessionID), [7, 7])
+        XCTAssertEqual(JournalChain.verify(reloaded.entries, macIdentity: mac.publicKey), .valid(entries: 2))
+    }
+
+    /// Les codes sont écrits dans le fichier : ils ne doivent jamais changer.
+    func testCameraEventCodesAreStable() {
+        XCTAssertEqual(JournalEvent.cameraStarted.rawValue, 0x0B)
+        XCTAssertEqual(JournalEvent.cameraStopped.rawValue, 0x0C)
+    }
+
+    func testCameraEventRequiresASessionID() {
+        var journal = JournalChain()
+        XCTAssertThrowsError(try journal.append(.cameraStarted, timestamp: t0, signer: mac)) {
+            XCTAssertEqual($0 as? JournalError, .badData)
+        }
+    }
+}

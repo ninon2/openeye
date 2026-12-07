@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import CryptoKit
 import Foundation
@@ -26,6 +27,14 @@ final class MacSession: ObservableObject {
     @Published private(set) var framesSent = 0
     /// Fin du verrouillage en cours. Il survit à la session : couper la connexion ne débloque pas (L5).
     @Published private(set) var lockedUntil: Date?
+    #if DEBUG
+    /// Vrai pendant un visionnage qui envoie la mire, faute d'autorisation de capture (Debug uniquement).
+    @Published private(set) var sendsTestPattern = false
+    #endif
+    /// Caméra montrée au parent en vignette, pendant tout le visionnage. Ne survit jamais à la session.
+    @Published private(set) var cameraActive = false
+    /// Vrai si la vignette caméra est une mire (accès caméra refusé, Debug uniquement).
+    @Published private(set) var cameraIsTestPattern = false
 
     let signer: MacSigner
     let journal: JournalStore
@@ -46,6 +55,8 @@ final class MacSession: ObservableObject {
     private var startTask: Task<Void, Never>?
     private var splitter = FrameSplitter()
     private var captureState = CaptureState.stopped
+    /// Vrai entre les entrées « caméra partagée » et « partage de la caméra arrêté » du journal.
+    private var cameraJournaled = false
     private var waitingForKeyFrame = false
     private var anchorRequestAllowed = false
     private var lastKeepalive: ContinuousClock.Instant
@@ -53,6 +64,9 @@ final class MacSession: ObservableObject {
     /// Délai du Hello après connexion, puis de l'Auth après le Challenge (STRIDE D2, E2).
     private var connectionDeadline: ContinuousClock.Instant?
     private var isEnding = false
+    /// Paquets invalides reçus de la connexion en cours avant toute session, et coupure déjà programmée.
+    private var rejectsThisConnection = 0
+    private var rejectDisconnect: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
 
     init(signer: MacSigner) {
@@ -71,7 +85,8 @@ final class MacSession: ObservableObject {
 
         journal.append(.appStarted)
         link.start()
-        status = parent == nil ? "Aucun iPhone appairé" : "Prêt : en attente de l'iPhone du parent"
+        status = signer.notice
+            ?? (parent == nil ? "Aucun iPhone appairé" : "Prêt : en attente de l'iPhone du parent")
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
@@ -108,16 +123,22 @@ final class MacSession: ObservableObject {
         guard let pairing else { return }
         do {
             let (accept, key) = try pairing.confirm(codesMatch: codesMatch, now: clock.now)
-            link.send(accept)
+            // La clé est enregistrée AVANT d'annoncer l'acceptation : si le Keychain refuse,
+            // le parent reçoit un refus au lieu d'un appairage que le Mac ne connaît pas.
             try ParentStore.save(key)
+            // La clé du parent doit figurer au journal : sans elle, les preuves Face ID seraient invérifiables.
+            guard journal.append(.paired, data: JournalData.paired(parent: key)) else {
+                ParentStore.delete()
+                throw PairingError.invalidState
+            }
+            link.send(accept)
             parent = key
-            journal.append(.paired, data: JournalData.paired(parent: key))
             finishPairing(status: "iPhone appairé (\(key.shortFingerprint))")
         } catch PairingError.refusedByUser {
-            sendReject()
+            sendReject(countsAsInvalid: false)
             finishPairing(status: "Codes différents : appairage refusé")
         } catch {
-            sendReject()
+            sendReject(countsAsInvalid: false)
             finishPairing(status: "Appairage échoué : recommencez avec un nouveau QR")
         }
         // Laisse partir le dernier message avant de couper.
@@ -147,6 +168,7 @@ final class MacSession: ObservableObject {
 
     private func connected() {
         isConnected = true
+        rejectsThisConnection = 0
         connectionDeadline = clock.now.advanced(by: Limits.helloTimeout)
     }
 
@@ -187,6 +209,9 @@ final class MacSession: ObservableObject {
         do {
             if packet[packet.startIndex + 3] == FrameType.pairRequest.rawValue {
                 let reply = try pairing.makeNonce(request: packet, now: now)
+                // Demande valide : 5 min pour Face ID et la comparaison, au lieu des 120 s du QR.
+                pairingExpiresAt = pairing.deadline
+                pairingDeadline = Date().addingTimeInterval(TimeInterval(now.duration(to: pairing.deadline).components.seconds))
                 connectionDeadline = nil
                 qrText = nil // Le secret est consommé : le QR disparaît.
                 link.send(reply)
@@ -257,13 +282,30 @@ final class MacSession: ObservableObject {
         splitter = FrameSplitter()
         framesSent = 0
         phase = .streaming
-        journal.append(.sessionOpened, data: JournalData.sessionOpened(
+        // Pas de trace, pas de visionnage : la preuve Face ID doit être écrite AVANT toute capture.
+        guard journal.append(.sessionOpened, data: JournalData.sessionOpened(
             sessionID: channel.sessionID, transcriptHash: session.transcriptHash,
             parentSignature: session.parentSignature
-        ))
+        )) else {
+            status = "Journal inaccessible : rien n'est partagé"
+            Task { await end(.error, notifyPeer: true) }
+            return
+        }
         seal(.sessionReady)
 
-        guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
+        // Autorisation accordée : TOUJOURS l'écran réel. Refusée : le refus est journalisé dans tous les cas.
+        let screenAllowed = CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
+        #if DEBUG
+        // Debug : la mire prend le relais, sans rien lire à l'écran. Figée pour toute la session.
+        if !screenAllowed { journal.append(.permissionDenied) }
+        let testPattern = !screenAllowed
+        sendsTestPattern = testPattern
+        #else
+        let testPattern = false
+        #endif
+
+        // Release : refus = échec sûr, rien n'est partagé.
+        guard screenAllowed || testPattern else {
             journal.append(.permissionDenied)
             captureState = .permissionDenied
             sendHeartbeat()
@@ -279,21 +321,26 @@ final class MacSession: ObservableObject {
             return
         }
 
-        let streamer = ScreenStreamer(
-            onFrame: { [weak self] frame in
-                DispatchQueue.main.async { self?.send(frame) }
-            },
-            onSystemStop: { [weak self] _ in
-                DispatchQueue.main.async { self?.captureStoppedBySystem() }
-            }
-        )
+        // L'indicateur vient d'être affiché, AVANT la mire comme avant l'écran : même règle.
+        let onFrame: (EncodedFrame) -> Void = { [weak self] frame in
+            DispatchQueue.main.async { self?.send(frame) }
+        }
+        let onSystemStop: (Error) -> Void = { [weak self] _ in
+            DispatchQueue.main.async { self?.captureStoppedBySystem() }
+        }
+        #if DEBUG
+        let streamer = ScreenStreamer(testPattern: testPattern, onFrame: onFrame, onSystemStop: onSystemStop)
+        #else
+        let streamer = ScreenStreamer(onFrame: onFrame, onSystemStop: onSystemStop)
+        #endif
         self.streamer = streamer
         status = "Démarrage de la capture…"
         startTask = Task {
             do {
                 try await streamer.start()
             } catch {
-                captureState = CGPreflightScreenCaptureAccess() ? .stopped : .permissionDenied
+                // Un échec de la mire n'est pas un refus d'autorisation.
+                captureState = testPattern || CGPreflightScreenCaptureAccess() ? .stopped : .permissionDenied
                 if captureState == .permissionDenied { journal.append(.permissionDenied) }
                 sendHeartbeat()
                 startTask = nil
@@ -302,10 +349,19 @@ final class MacSession: ObservableObject {
                 return
             }
             startTask = nil
+            // La capture vient de démarrer : si elle ne peut pas être journalisée, on l'arrête aussitôt.
+            guard journal.append(.captureStarted, data: JournalData.capture(sessionID: channel.sessionID)) else {
+                status = "Journal inaccessible : partage arrêté"
+                await end(.error, notifyPeer: true)
+                return
+            }
             captureState = .running
             isCapturing = true
-            journal.append(.captureStarted, data: JournalData.capture(sessionID: channel.sessionID))
-            status = "Écran partagé avec le parent"
+            // Écran ET caméra pendant tout le visionnage : qui est devant le Mac, et ce qu'il fait.
+            // Tâche séparée : un arrêt n'attend jamais la réponse à la demande d'accès caméra.
+            Task { await startCamera(for: streamer) }
+            status = testPattern ? "Mire de test partagée avec le parent (votre écran n'est pas envoyé)"
+                : "Écran partagé avec le parent"
             sendHeartbeat()
         }
     }
@@ -372,7 +428,12 @@ final class MacSession: ObservableObject {
             seal(.cmdResult, payload: CommandResult(status: .refused).payload)
             return
         }
-        journal.append(kind.journalEvent, data: JournalData.command(command, sessionID: sessionID))
+        // Journal PUIS action : sans trace de la commande signée, rien n'est exécuté.
+        guard journal.append(kind.journalEvent, data: JournalData.command(command, sessionID: sessionID)) else {
+            status = "Commande refusée : journal inaccessible"
+            seal(.cmdResult, payload: CommandResult(status: .refused).payload)
+            return
+        }
         switch kind {
         case .lock:
             let endsAt = wallClockMilliseconds() + UInt64(duration) * 1_000
@@ -391,6 +452,70 @@ final class MacSession: ObservableObject {
     private func unlockScreen() {
         lockedUntil = nil
         lockScreen.hide()
+    }
+
+    // MARK: - Caméra (extension webcam)
+
+    /// Autorisation macOS d'abord (l'enfant voit la demande), puis caméra réelle, en vignette.
+    /// Refus : mire caméra en Debug, écran seul en Release. Rien n'est enregistré.
+    /// `current` est le flux du visionnage qui demande la caméra : après chaque attente, on vérifie qu'il est
+    /// toujours en cours. Sinon on ne touche à rien : `end()` a déjà éteint la caméra, et un visionnage
+    /// plus récent gère la sienne.
+    private func startCamera(for current: ScreenStreamer) async {
+        guard isViewing(current), !cameraActive else { return }
+        // Bandeau mis à jour AVANT d'ouvrir la caméra : l'enfant est prévenu d'abord.
+        indicator.setCamera(true)
+        cameraActive = true
+        var allowed = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+            allowed = await AVCaptureDevice.requestAccess(for: .video)
+        }
+        // Visionnage terminé pendant la demande d'accès : la caméra n'est pas ouverte du tout.
+        guard isViewing(current) else { return }
+        var feed: CameraFeed? = allowed ? await Task.detached { CameraSource.start() }.value : nil
+        guard isViewing(current) else {
+            feed?.stop()
+            return
+        }
+        #if DEBUG
+        if feed == nil {
+            feed = CameraTestPattern()
+            cameraIsTestPattern = true
+        }
+        #endif
+        guard let feed else {
+            // Caméra indisponible (Release) : écran seul.
+            stopCamera()
+            return
+        }
+        // Images réelles : la trace est écrite AVANT qu'elles ne partent. La mire n'est pas la caméra.
+        if feed is CameraSource {
+            guard let sessionID,
+                  journal.append(.cameraStarted, data: JournalData.capture(sessionID: sessionID))
+            else {
+                feed.stop()
+                stopCamera()
+                return
+            }
+            cameraJournaled = true
+        }
+        current.setCamera(feed)
+    }
+
+    private func isViewing(_ current: ScreenStreamer) -> Bool {
+        phase == .streaming && streamer === current
+    }
+
+    /// Caméra coupée PUIS bandeau remis à « écran seul » : jamais de caméra sans bandeau qui l'annonce.
+    private func stopCamera() {
+        streamer?.removeCamera()
+        cameraActive = false
+        cameraIsTestPattern = false
+        indicator.setCamera(false)
+        if cameraJournaled, let sessionID {
+            journal.append(.cameraStopped, data: JournalData.capture(sessionID: sessionID))
+        }
+        cameraJournaled = false
     }
 
     /// Image encodée : VideoParams avant chaque image clé, puis fragments chiffrés.
@@ -451,6 +576,8 @@ final class MacSession: ObservableObject {
         isEnding = true
         defer { isEnding = false }
         phase = .stopping
+        // La caméra s'arrête en premier, quelle que soit la raison de la fin.
+        stopCamera()
 
         if notifyPeer { seal(.close, payload: CloseMessage(reason: reason).payload) }
         // Un démarrage en cours se termine d'abord : sinon il pourrait capturer après l'arrêt.
@@ -472,6 +599,9 @@ final class MacSession: ObservableObject {
             journal.append(.captureStopped, data: JournalData.capture(sessionID: sessionID))
         }
         isCapturing = false
+        #if DEBUG
+        sendsTestPattern = false
+        #endif
         captureState = .stopped
         indicator.hide()
 
@@ -518,13 +648,27 @@ final class MacSession: ObservableObject {
         if lastHeartbeat.duration(to: now) >= Limits.heartbeatPeriod { sendHeartbeat() }
     }
 
-    private func sendReject() {
-        if let header = try? FrameHeader(type: .reject, sessionID: 0, counter: 0, bodyLength: 1),
+    /// Refuse un paquet. Un pair inconnu ne peut pas faire travailler le Mac sans limite : un seul Reject par
+    /// connexion, une seule coupure programmée à la fois, et la connexion tombe au 3e paquet invalide.
+    /// Le QR et l'appairage en cours ne sont pas touchés par ce compteur.
+    /// `countsAsInvalid: false` : refus voulu du Mac (codes différents), pas un paquet hostile.
+    private func sendReject(countsAsInvalid: Bool = true) {
+        if countsAsInvalid { rejectsThisConnection += 1 }
+        if !countsAsInvalid || rejectsThisConnection == 1,
+           let header = try? FrameHeader(type: .reject, sessionID: 0, counter: 0, bodyLength: 1),
            let packet = try? FrameCodec.encode(header: header, body: Data([0])) {
             link.send(packet)
         }
-        Task {
+        guard channel == nil else { return }
+        if rejectsThisConnection >= Limits.maxPreSessionRejects {
+            rejectsThisConnection = 0
+            link.disconnect()
+            return
+        }
+        guard rejectDisconnect == nil, pairing == nil else { return }
+        rejectDisconnect = Task {
             try? await Task.sleep(for: .milliseconds(300))
+            rejectDisconnect = nil
             if self.channel == nil && self.pairing == nil { self.link.disconnect() }
         }
     }

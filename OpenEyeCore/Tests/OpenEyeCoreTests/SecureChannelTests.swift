@@ -198,12 +198,51 @@ final class SecureChannelTests: XCTestCase {
         }
     }
 
-    func testTimestampCannotGoBackwards() throws {
+    /// A5 : un petit recul de l'horloge de l'émetteur ne doit pas faire rejeter le flux.
+    /// L'ordre est garanti par le compteur ; seul l'écart avec l'horloge locale est borné.
+    func testClockStepBackwardsIsTolerated() throws {
         let (mac, iPhone) = try channels()
         _ = try iPhone.open(
             try mac.seal(.sessionReady, timestamp: wall, now: t0), allowed: all, wallClock: wall, now: t0
         )
-        assertRejected(try mac.seal(.sessionReady, timestamp: wall - 1, now: t0), by: iPhone, as: .badTimestamp)
+        let earlier = try mac.seal(.heartbeat, payload: Data(count: 41), timestamp: wall - 50, now: t0)
+        XCTAssertNoThrow(try iPhone.open(earlier, allowed: all, wallClock: wall, now: t0))
+        // Un recul au-delà de la tolérance reste refusé.
+        let tooOld = try mac.seal(
+            .heartbeat, payload: Data(count: 41), timestamp: wall - Limits.clockToleranceMilliseconds - 1, now: t0
+        )
+        assertRejected(tooOld, by: iPhone, as: .badTimestamp)
+    }
+
+    /// A1 : un paquet authentique mais non attendu est refusé SANS désynchroniser le canal.
+    func testUnexpectedTypeConsumesTheCounter() throws {
+        let (mac, iPhone) = try channels()
+        let late = try mac.seal(.journalAnchorProof, payload: Data(count: 41), timestamp: wall, now: t0)
+        let next = try mac.seal(.sessionReady, timestamp: wall, now: t0)
+        let expected: Set<FrameType> = [.sessionReady, .close]
+        XCTAssertThrowsError(try iPhone.open(late, allowed: expected, wallClock: wall, now: t0)) {
+            XCTAssertEqual($0 as? FrameError, .unexpectedType)
+        }
+        // Le paquet suivant, envoyé juste après, est accepté.
+        XCTAssertEqual(try iPhone.open(next, allowed: expected, wallClock: wall, now: t0).type, .sessionReady)
+        // Et le paquet refusé ne peut pas être rejoué : son compteur est consommé.
+        assertRejected(late, by: iPhone, as: .badCounter)
+    }
+
+    /// A1 : un paquet forgé d'un type non attendu n'avance pas le compteur (pas de clé, pas de désynchronisation).
+    func testForgedUnexpectedTypeDoesNotConsumeTheCounter() throws {
+        let (mac, iPhone) = try channels()
+        let real = try mac.seal(.journalAnchorProof, payload: Data(count: 41), timestamp: wall, now: t0)
+        var forged = real
+        forged[forged.count - 1] ^= 0x01
+        let expected: Set<FrameType> = [.sessionReady]
+        XCTAssertThrowsError(try iPhone.open(forged, allowed: expected, wallClock: wall, now: t0))
+        let next = try mac.seal(.sessionReady, timestamp: wall, now: t0)
+        // Le vrai paquet n'a pas été livré : le compteur attendu est toujours 1, donc `next` (2) est refusé.
+        assertRejected(next, by: iPhone, as: .badCounter, allowed: expected)
+        XCTAssertThrowsError(try iPhone.open(real, allowed: expected, wallClock: wall, now: t0)) {
+            XCTAssertEqual($0 as? FrameError, .unexpectedType)
+        }
     }
 
     func testExtremeTimestampsDoNotCrash() throws {

@@ -68,6 +68,9 @@ final class PhoneLink: NSObject, MCSessionDelegate, MCNearbyServiceBrowserDelega
     func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
         DispatchQueue.main.async {
             guard self.wantsConnection, self.invitedPeer == nil, self.connectedPeer == nil else { return }
+            // Simple filtre de confort : un faux Mac au bon nom n'obtient rien (le handshake le refuse),
+            // mais les appareils étrangers ne monopolisent pas la recherche.
+            guard peerID.displayName.hasPrefix("OpenEye-") else { return }
             self.invitedPeer = peerID
             browser.invitePeer(peerID, to: self.session, withContext: nil, timeout: 10)
         }

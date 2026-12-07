@@ -16,6 +16,8 @@ struct MacSigner: Signer {
     private static let softwareTag: UInt8 = 2
 
     private let backing: Backing
+    /// À afficher à l'utilisateur quand l'identité a dû être recréée ou n'est pas protégée par la Secure Enclave.
+    private(set) var notice: String?
 
     var publicKey: P256.Signing.PublicKey {
         switch backing {
@@ -39,24 +41,44 @@ struct MacSigner: Signer {
     }
 
     /// Recharge la clé enregistrée, ou en crée une. Le premier octet stocké indique le type de clé.
+    /// Une identité illisible n'est jamais écrasée en silence : l'ancienne est mise de côté et l'utilisateur est prévenu.
     static func loadOrCreate() throws -> MacSigner {
-        if let stored = Keychain.load(account: account), let tag = stored.first {
-            let blob = stored.dropFirst()
-            if tag == enclaveTag, let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
-                return MacSigner(backing: .enclave(key))
-            }
-            if tag == softwareTag, let key = try? P256.Signing.PrivateKey(rawRepresentation: blob) {
-                return MacSigner(backing: .software(key))
-            }
+        var notice: String?
+        if let stored = Keychain.load(account: account) {
+            if let signer = restore(stored) { return signer }
+            // Si la mise de côté échoue, on s'arrête : mieux vaut ne pas démarrer que perdre l'identité.
+            try Keychain.save(stored, account: "\(account)-illisible-\(wallClockMilliseconds())")
+            notice = "L'identité de ce Mac était illisible : une nouvelle a été créée. "
+                + "Réappairez l'iPhone ; l'ancien journal ne sera plus vérifiable."
         }
-        if SecureEnclave.isAvailable, let key = try? SecureEnclave.P256.Signing.PrivateKey() {
-            // Blob chiffré par la Secure Enclave : inutilisable sur un autre Mac.
-            try Keychain.save(Data([enclaveTag]) + key.dataRepresentation, account: account)
-            return MacSigner(backing: .enclave(key))
+        if SecureEnclave.isAvailable {
+            if let key = try? SecureEnclave.P256.Signing.PrivateKey() {
+                // Blob chiffré par la Secure Enclave : inutilisable sur un autre Mac.
+                try Keychain.save(Data([enclaveTag]) + key.dataRepresentation, account: account)
+                var signer = MacSigner(backing: .enclave(key))
+                signer.notice = notice
+                return signer
+            }
+            notice = (notice.map { $0 + " " } ?? "")
+                + "La Secure Enclave n'a pas pu créer la clé : une clé logicielle est utilisée."
         }
         let key = P256.Signing.PrivateKey()
         try Keychain.save(Data([softwareTag]) + key.rawRepresentation, account: account)
-        return MacSigner(backing: .software(key))
+        var signer = MacSigner(backing: .software(key))
+        signer.notice = notice
+        return signer
+    }
+
+    private static func restore(_ stored: Data) -> MacSigner? {
+        guard let tag = stored.first else { return nil }
+        let blob = stored.dropFirst()
+        if tag == enclaveTag, let key = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: blob) {
+            return MacSigner(backing: .enclave(key))
+        }
+        if tag == softwareTag, let key = try? P256.Signing.PrivateKey(rawRepresentation: blob) {
+            return MacSigner(backing: .software(key))
+        }
+        return nil
     }
 }
 

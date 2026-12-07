@@ -30,6 +30,8 @@ final class ParentSession: ObservableObject {
     @Published private(set) var commandNotice: String?
     /// Une commande est en cours : les boutons sont désactivés jusqu'au résultat.
     @Published private(set) var commandInFlight = false
+    /// Où en est la commande : « Face ID… » ou « Envoi au Mac… ». Lu par l'interface.
+    @Published private(set) var commandStepText = ""
 
     let renderer = VideoRenderer()
 
@@ -131,7 +133,9 @@ final class ParentSession: ObservableObject {
             qr = try QRPayload(text: text.trimmingCharacters(in: .whitespacesAndNewlines),
                                now: UInt64(Date().timeIntervalSince1970))
         } catch PairingError.expired {
-            return fail("QR expiré : affichez un nouveau QR sur le Mac.", to: .unpaired)
+            return fail("QR expiré : affichez un nouveau QR sur le Mac (ou vérifiez que l'heure de l'iPhone est exacte).", to: .unpaired)
+        } catch PairingError.clockSkew {
+            return fail("L'heure de cet iPhone est décalée par rapport au Mac : réglez-la sur automatique (Réglages > Général > Date et heure).", to: .unpaired)
         } catch {
             return fail("Ce QR n'est pas un QR d'appairage OpenEye valide.", to: .unpaired)
         }
@@ -163,7 +167,7 @@ final class ParentSession: ObservableObject {
             finishPairing(accept)
         } else {
             status = "Code confirmé. Confirmez aussi sur le Mac…"
-            deadline = clock.now.advanced(by: .seconds(Int64(Limits.pairingLifetimeSeconds)))
+            deadline = clock.now.advanced(by: Limits.pairingConfirmationLifetime)
         }
     }
 
@@ -183,13 +187,19 @@ final class ParentSession: ObservableObject {
                     link.send(reveal)
                     phase = .confirmCode(code)
                     status = "Comparez ce code avec celui affiché sur le Mac."
-                    deadline = clock.now.advanced(by: .seconds(Int64(Limits.pairingLifetimeSeconds)))
+                    deadline = clock.now.advanced(by: Limits.pairingConfirmationLifetime)
                 case .failure:
                     fail("Appairage annulé (Face ID refusé ou message invalide).", to: .unpaired)
                 }
             }
         case .pairAccept:
-            if userConfirmedCode { finishPairing(packet) } else { pendingAccept = packet }
+            if userConfirmedCode {
+                finishPairing(packet)
+            } else {
+                // Vérifié seulement au clic du parent, dans finishPairing : rien n'est enregistré avant.
+                pendingAccept = packet
+                status = "Le Mac a confirmé. Vérifiez le code, puis confirmez ici."
+            }
         case .reject:
             fail("Le Mac a refusé l'appairage.", to: .unpaired)
         default:
@@ -236,7 +246,7 @@ final class ParentSession: ObservableObject {
     func startViewing() {
         guard phase == .paired || phase == .unreachable else { return }
         guard let mac = macIdentity,
-              let signer = ParentSigner.load()?.withReason("Autoriser le visionnage de l'écran du Mac")
+              let signer = ParentSigner.load()?.withReason("Autoriser le visionnage de l'écran et de la caméra du Mac")
         else { return fail("Clé introuvable : appairez à nouveau le Mac.", to: .unpaired) }
         resetSession()
         attempt += 1
@@ -380,9 +390,17 @@ final class ParentSession: ObservableObject {
         // Ancre : la plus haute tête vue, datée par l'horloge de l'iPhone.
         guard mayReplaceAnchor, heartbeat.journalSeq > 0 else { return }
         if heartbeat.journalSeq > (AnchorStore.load()?.seq ?? 0) {
-            AnchorStore.save(JournalAnchor(
-                seq: heartbeat.journalSeq, hash: heartbeat.journalHead, receivedAt: wallClockMilliseconds()
-            ))
+            do {
+                try AnchorStore.save(JournalAnchor(
+                    seq: heartbeat.journalSeq, hash: heartbeat.journalHead, receivedAt: wallClockMilliseconds()
+                ))
+            } catch {
+                // Sans ancre, une suppression du journal ne serait plus détectée : le parent doit le savoir.
+                mayReplaceAnchor = false
+                if journalNotice == nil {
+                    journalNotice = "Vérification du journal impossible : l'ancre n'a pas pu être enregistrée sur l'iPhone."
+                }
+            }
         }
     }
 
@@ -426,10 +444,12 @@ final class ParentSession: ObservableObject {
     // MARK: - Commandes Verrouiller / Déverrouiller (docs/protocole.md §6)
 
     /// Demande un défi neuf au Mac. Face ID vient ensuite, sur ce défi : jamais de signature réutilisée (L8).
-    func send(_ kind: CommandKind, minutes: UInt32 = 0) {
+    /// `seconds` : durée demandée pour Verrouiller. Le Mac applique son propre plafond.
+    func send(_ kind: CommandKind, seconds: UInt32 = 0) {
         guard phase == .viewing, sessionReady, command == nil else { return }
-        command = (kind, minutes * 60, .waitingForChallenge)
+        command = (kind, seconds, .waitingForChallenge)
         commandInFlight = true
+        commandStepText = "Demande au Mac…"
         commandNotice = nil
         commandDeadline = clock.now.advanced(by: Limits.commandChallengeLifetime)
         seal(.cmdChallengeRequest)
@@ -439,13 +459,17 @@ final class ParentSession: ObservableObject {
         guard let pending = command, let channel,
               let challenge = try? CommandChallenge(payload: payload)
         else { return finishCommand("Défi invalide : aucune commande envoyée.") }
-        let reason = pending.kind == .lock
-            ? "Verrouiller l'écran du Mac pendant \(pending.seconds / 60) min"
-            : "Déverrouiller l'écran du Mac"
+        // Texte affiché par Face ID : le parent sait exactement ce qu'il signe.
+        let reason: String
+        switch pending.kind {
+        case .lock: reason = "Verrouiller l'écran du Mac pendant \(Self.describe(seconds: pending.seconds))"
+        case .unlock: reason = "Déverrouiller l'écran du Mac"
+        }
         guard let signer = ParentSigner.load()?.withReason(reason) else {
             return finishCommand("Clé introuvable : aucune commande envoyée.")
         }
         command?.step = .signing
+        commandStepText = "Face ID…"
         let sessionID = channel.sessionID
         let current = attempt
         Task {
@@ -462,6 +486,7 @@ final class ParentSession: ObservableObject {
             switch result {
             case let .success(signed):
                 command?.step = .waitingForResult
+                commandStepText = "Envoi au Mac…"
                 commandDeadline = clock.now.advanced(by: .seconds(10))
                 seal(pending.kind.frameType, payload: signed.payload)
             case .failure:
@@ -483,6 +508,11 @@ final class ParentSession: ObservableObject {
         case .refused:
             finishCommand("Le Mac a refusé la commande.")
         }
+    }
+
+    /// « 30 s », « 5 min ».
+    static func describe(seconds: UInt32) -> String {
+        seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min"
     }
 
     private func finishCommand(_ message: String?) {
@@ -522,10 +552,19 @@ final class ParentSession: ObservableObject {
     private func disconnected() {
         switch mode {
         case .pairing:
-            if pairing != nil { fail("Connexion au Mac perdue pendant l'appairage.", to: .unpaired) }
+            // PairAccept déjà reçu : la signature du Mac suffit, la connexion n'est plus utile.
+            // Il reste la décision du parent, bornée par `deadline`. Sans PairAccept, l'appairage échoue.
+            if pairing != nil, pendingAccept == nil {
+                fail("Connexion au Mac perdue pendant l'appairage.", to: .unpaired)
+            }
         case .session:
             if sessionReady {
                 // Perte de contact : causes multiples possibles, on ne conclut rien de plus.
+                // Une commande en cours est abandonnée : ses boutons ne doivent pas rester bloqués.
+                command = nil
+                commandDeadline = nil
+                commandInFlight = false
+                anchorRequestedAt = nil
                 channel?.close()
                 channel = nil
                 renderer.clear()
