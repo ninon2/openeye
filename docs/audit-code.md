@@ -26,6 +26,9 @@ Relecture ligne à ligne du Core, de l'app Mac et de l'app iPhone, faite par Cla
 | M2 | Mineure | L'iPhone invite n'importe quel appareil trouvé | Corrigée | Non |
 | M3 | Mineure | Message trompeur quand l'horloge de l'iPhone est décalée | Corrigée | Oui (Core) |
 | M4 | Mineure | Commande en cours non remise à zéro à la coupure | Corrigée | Non |
+| C1 | Importante | Texte d'autorisation caméra inexact | Corrigée | Non |
+| C2 | Moyenne | Partage de la caméra non journalisé | Corrigée | Oui (format, Core) |
+| C3 | Moyenne | Démarrage de la caméra concurrent d'un arrêt | Corrigée | Non |
 
 Les correctifs F1, F5, F6 et F7 viennent d'un audit antérieur (bilan du 27/11) dont le détail n'était pas disponible. Ils sont décrits en section 4. Les failles F2, F3, F4, F8 et F9 de ce même audit n'ont pas pu être retrouvées : voir la section 6.
 
