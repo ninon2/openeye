@@ -67,11 +67,13 @@ Les enfants passent beaucoup de temps seuls sur l'ordinateur, et leurs parents n
 |---|---|---|
 | Rôles inversés : le Mac capte, l'iPhone supervise (le sujet dit « iPhone = capteur, Mac = centrale ») | Ce qu'on protège, c'est l'usage du Mac par l'enfant. L'iPhone garde le rôle de clé de sécurité (Secure Enclave, Face ID). | Validé à l'oral. <!-- A : joindre la confirmation écrite --> |
 | MVP sans commande d'action : le visionnage signé remplace « Verrouiller » ou « Message » | Le binôme veut observer, pas agir. La signature Secure Enclave et l'anti-rejeu restent démontrés à l'ouverture de chaque visionnage. Le verrouillage passe en extension J4. | <!-- A : à faire valider --> |
+| Démonstration sur le **simulateur** iPhone, avec une mire de test à la place de l'écran du Mac | Les Mac de l'école bloquent les comptes Apple personnels et n'offrent pas de droits administrateur. Secure Enclave et Face ID réels ne sont pas démontrés ([materiel.md](materiel.md#limites-de-la-démonstration)). | <!-- A : à faire valider par écrit --> |
+| Caméra du Mac partagée pendant tout le visionnage, avec l'écran | Voir qui est devant le Mac. Annoncée par le bandeau, journalisée, non enregistrée. | <!-- A : à faire valider par écrit --> |
 
 ## 7. Contraintes
 
-- **Matériel :** un Mac (macOS 27.2, Xcode 27.2), un iPhone 13 (iOS 27.2.1, Face ID).
-- **Compte Apple gratuit :** l'app iPhone expire au bout de 7 jours et doit être réinstallée la veille de chaque démo.
+- **Matériel :** un Mac de l'école, différent à chaque cours (Xcode 27.2, session Invité, sans droits administrateur), et le simulateur iPhone de Xcode. L'iPhone 13 prévu ne peut pas être utilisé.
+- **Compte Apple :** aucun compte personnel n'est accepté sur les Mac de l'école : pas d'installation sur appareil réel.
 - **Logiciel :** Swift et SwiftUI, frameworks Apple uniquement, aucune dépendance externe.
 - **Liaison :** locale uniquement (Multipeer : découverte par Bluetooth, flux par Wi-Fi).
 
@@ -89,7 +91,7 @@ Les enfants passent beaucoup de temps seuls sur l'ordinateur, et leurs parents n
 ## 9. Éthique et RGPD
 
 - **Transparence :** l'enfant est informé, l'indicateur reste visible et le journal des visionnages lui est accessible. C'est l'esprit de la recommandation CNIL sur le contrôle parental.
-- **Minimisation :** du direct uniquement, sans enregistrement, sans audio, sans webcam au MVP.
+- **Minimisation :** du direct uniquement, sans enregistrement, sans audio. La caméra du Mac est en revanche partagée en direct pendant tout le visionnage (écart à valider, §6).
 - **Démonstrations :** uniquement sur un bureau de test avec des données fictives.
 - <!-- A : base légale, données traitées, durée de conservation du journal, besoin d'une AIPD → renvoyer vers docs/rgpd.md -->
 
