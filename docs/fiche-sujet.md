@@ -95,7 +95,7 @@ Les enfants passent beaucoup de temps seuls sur l'ordinateur, et leurs parents n
 - **Transparence :** l'enfant est informé, l'indicateur reste visible et le journal des visionnages lui est accessible. C'est l'esprit de la recommandation CNIL sur le contrôle parental.
 - **Minimisation :** du direct uniquement, sans enregistrement, sans audio. La caméra du Mac est en revanche partagée en direct pendant tout le visionnage (écart à valider, §6).
 - **Démonstrations :** uniquement sur un bureau de test avec des données fictives.
-- <!-- A : base légale, données traitées, durée de conservation du journal, besoin d'une AIPD → renvoyer vers docs/rgpd.md -->
+- Analyse de travail : [Dossier RGPD et vie privée (PDF)](rapport-rgpd.pdf). La base légale d’un usage réel, la durée de conservation et le besoin d’AIPD restent à valider avec l’encadrant ; la webcam et le périmètre des commandes doivent d’abord être alignés avec le comportement final.
 
 ## 10. Critères de réussite (à chiffrer au J2)
 
