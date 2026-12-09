@@ -4,18 +4,18 @@ Statut : **brouillon B, à relire par A** · Base : section 6 du dossier OpenEye
 
 ## 1. Périmètre retenu
 
-OpenEye permet au parent de **voir** l'écran du Mac de l'enfant depuis son iPhone. Il n'y a **aucune commande d'action** : ni verrouillage, ni message. Le seul acte autorisé à distance est l'**ouverture d'une session de visionnage**. Elle exige Face ID sur l'iPhone et une signature par la Secure Enclave, que le Mac vérifie avant de démarrer la capture.
+OpenEye permet au parent de **voir** l'écran et la caméra du Mac de l'enfant depuis son iPhone, et de **verrouiller ou déverrouiller** l'écran. Chaque acte à distance (ouverture d'un visionnage, Verrouiller, Déverrouiller) exige Face ID sur l'iPhone et une signature par la Secure Enclave, que le Mac vérifie avant d'agir. Il n'y a pas d'autre commande (ni message, ni contrôle de la souris ou du clavier).
 
-> Écart avec le dossier initial (MVP point 5 « une commande signée ») : au MVP, l'autorisation de visionnage signée remplace la commande. La commande « Verrouiller » devient une **extension J4**, traitée en section 5 bis, une fois le MVP stable. Ce changement, avec l'inversion des rôles (Mac = capteur, iPhone = centrale), doit être validé par écrit par l'enseignant (tâche 04). Le principe et l'inversion des rôles ont déjà été approuvés à l'oral.
+> La commande signée prévue au dossier initial (MVP point 5) est « Verrouiller / Déverrouiller », détaillée en section 5 bis. Elle avait d'abord été repoussée en extension J4, puis intégrée au MVP (décision du binôme du 23/11). Les écarts au sujet et leur statut de validation sont listés dans [fiche-sujet.md](fiche-sujet.md) §6.
 
-Matériel de référence : iPhone 13 (Face ID, Secure Enclave) sous iOS 27.2.1, Mac sous macOS 27.2, Xcode 27.2, compte Apple gratuit.
+Matériel de référence : iPhone 13 (Face ID, Secure Enclave) sous iOS 27.2.1, Mac sous macOS 27.2, Xcode 27.2, compte Apple gratuit. **La démonstration se fait sur le simulateur iPhone** : les contre-mesures qui reposent sur la Secure Enclave de l'iPhone et sur Face ID sont conçues et codées, mais non démontrées ([materiel.md](materiel.md#limites-de-la-démonstration)).
 
 ## 2. Actifs à protéger
 
 | ID | Actif | Pourquoi il compte |
 |---|---|---|
-| A1 | Flux de l'écran de l'enfant | Donnée personnelle d'un mineur, potentiellement sensible (messages, contenus de tiers) |
-| A2 | Clé de signature du parent (Secure Enclave iPhone) | Elle seule autorise un visionnage |
+| A1 | Flux de l'écran et de la caméra de l'enfant | Donnée personnelle d'un mineur, potentiellement sensible (messages, contenus de tiers) |
+| A2 | Clé de signature du parent (Secure Enclave iPhone) | Elle seule autorise un visionnage ou une commande |
 | A3 | Clé d'identité du Mac | Elle prouve au parent que le flux vient du bon Mac |
 | A4 | Clés de session (AES-GCM, une par sens) | Leur fuite expose le flux de la session |
 | A5 | Journal d'événements | Preuve de qui a regardé, quand, et des coupures |
@@ -93,7 +93,8 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 | I4 | Le flux apparaît dans l'aperçu multitâche de l'iPhone | Masquer la vue dès que l'app passe en état inactif ou en arrière-plan. | D : l'aperçu multitâche reste noir. |
 | I5 | Le parent enregistre l'écran de l'iPhone, ce qui contourne « pas d'enregistrement permanent » | Masquer le flux pendant un enregistrement ou une recopie d'écran iOS (état de capture de la scène). **Limite :** une simple capture d'écran ne peut pas être empêchée. | D : l'enregistrement de l'écran iOS affiche un écran masqué. |
 | I6 | Un vol ou une sauvegarde de l'iPhone expose les clés | Clé de signature dans la Secure Enclave (non exportable). Clés et identités dans le Keychain `ThisDeviceOnly`, exclues des sauvegardes migrables. | D : après restauration sur un autre appareil, un nouvel appairage est exigé. |
-| I7 | Le flux montre des données de tiers (mots de passe, messages d'amis, appels vidéo) | Minimisation : pas d'audio, pas de webcam, pas d'enregistrement. Option à étudier : exclure certaines apps de la capture (filtre ScreenCaptureKit). À traiter dans l'analyse RGPD (A). | Décision J2 |
+| I7 | Le flux montre des données de tiers (mots de passe, messages d'amis, appels vidéo) | Minimisation : pas d'audio, pas d'enregistrement. Option à étudier : exclure certaines apps de la capture (filtre ScreenCaptureKit). À traiter dans l'analyse RGPD (A). | Décision J2 |
+| I8 | La caméra filme l'enfant, ou un tiers présent dans la pièce | Caméra ouverte seulement pendant un visionnage autorisé par Face ID. Bandeau « Écran ET caméra » affiché **avant** son ouverture, autorisation macOS demandée à l'enfant, entrée au journal **avant** l'envoi d'images réelles. 640 × 480 au plus, sans micro, rien n'est enregistré ; elle s'arrête en premier à la fin. **Limite :** le parent ne choisit pas « écran sans caméra », et un tiers dans le champ n'est pas prévenu autrement que par le voyant du Mac. | X : entrées caméra du journal. D : bandeau, voyant, arrêt à la fin du visionnage. |
 
 ### D — Déni de service
 
@@ -113,7 +114,7 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 | E3 | Rejeu d'un paquet de session dans une autre session ou un autre sens | Clés distinctes par session et par sens (HKDF), compteur strictement croissant, nonce AES-GCM unique sous une même clé. | X : un paquet rejoué ou un paquet d'une ancienne session est refusé. |
 | E4 | Un iPhone appairé conserve son accès après révocation | La révocation supprime la clé du parent côté Mac, et un nouvel appairage est exigé. | D : après révocation, aucune session ne s'ouvre. |
 
-## 5 bis. Extension J4 : verrouillage de l'écran à distance
+## 5 bis. Verrouillage de l'écran à distance (MVP)
 
 **Mécanisme retenu (option A) :** l'app Mac affiche un écran de blocage OpenEye en plein écran, au-dessus de tout, sur tous les écrans. Le changement d'app, le Dock et le menu « Forcer à quitter » sont désactivés par les options de présentation publiques d'AppKit. Ce n'est **pas** un verrouillage de session macOS : aucune API publique ne le permet.
 
@@ -125,7 +126,7 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 
 **Règles :**
 
-- une commande **Verrouiller(durée)**, avec une durée maximale (valeur à fixer, par exemple 15 minutes) ;
+- une commande **Verrouiller(durée)**, avec une durée maximale (15 minutes, imposée par le Mac, valeur à valider) ;
 - une commande **Déverrouiller** ;
 - les deux sont signées par la Secure Enclave après Face ID, sur un défi neuf ;
 - l'enfant voit toujours qui a verrouillé et jusqu'à quand.
@@ -137,7 +138,7 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 | L3 | R | « Ce n'est pas moi qui ai verrouillé » | La commande signée est inscrite telle quelle au journal chaîné, et l'enfant peut la consulter. | X : l'entrée du journal contient la signature vérifiable. |
 | L4 | I | L'écran de blocage révèle des informations sensibles | Il affiche seulement le message, l'heure de fin et « Verrouillé par ton parent ». | Revue de l'interface |
 | L5 | D | L'iPhone devient injoignable et l'enfant reste bloqué indéfiniment | La durée maximale est imposée **par le Mac**, quelle que soit la valeur demandée. Le déverrouillage est automatique à l'échéance. | X et D : la durée est plafonnée, le déverrouillage se fait à l'heure. |
-| L6 | D | Un attaquant verrouille l'écran en boucle | Seules les commandes signées par le parent passent (L1). Les commandes sont limitées en débit et journalisées. | X : rafale de commandes non signées sans effet. |
+| L6 | D | Un attaquant verrouille l'écran en boucle | Seules les commandes signées par le parent passent (L1). Une demande de défi au plus toutes les 2 s, et chaque commande exécutée est journalisée. **Limite :** une commande refusée est signalée sur le Mac mais pas inscrite au journal. | X : rafale de commandes non signées sans effet. |
 | L7 | E | Rejeu d'une ancienne commande « Verrouiller » ou « Déverrouiller » | Défi à usage unique émis par le Mac, compteur, horodatage, et commande déjà vue refusée. | **Démo J5** : rejouer une commande capturée → refus visible. |
 | L8 | E | Quelqu'un prend l'iPhone déverrouillé et bloque le Mac | Face ID à **chaque** commande, sans réutilisation de l'authentification. | D : Face ID annulé → aucune commande envoyée. |
 | L9 | T | L'enfant tue l'app pour sortir du blocage | **Limite :** non empêchable par un administrateur. La coupure est détectée par le heartbeat (D1) et journalisée. | D : app tuée → alerte « Mac injoignable ». |
@@ -147,7 +148,8 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 - L'indicateur est visible sur le Mac pendant **toute** la capture. Si l'indicateur ne peut pas s'afficher, la capture ne démarre pas (échec sûr).
 - L'indicateur système de partage d'écran de macOS s'ajoute à celui de l'app (à vérifier sur macOS 27.2).
 - L'enfant peut consulter le journal des visionnages.
-- Il n'existe aucun mode caché, et la webcam est hors MVP.
+- La caméra est partagée pendant tout le visionnage : le bandeau l'annonce et le journal la trace (I8).
+- Il n'existe aucun mode caché.
 
 ## 7. Limites assumées à l'oral
 
@@ -156,7 +158,9 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 3. Les captures d'écran iOS ne peuvent pas être empêchées.
 4. La troncature de la fin du journal n'est pas détectable sans ancrage externe.
 5. Le padding est absent du MVP : la taille des paquets peut révéler l'activité.
-6. Extension J4 : l'écran de blocage n'est pas un verrouillage de session macOS. Un enfant administrateur peut en sortir en tuant l'app, mais c'est détecté.
+6. L'écran de blocage n'est pas un verrouillage de session macOS. Un enfant administrateur peut en sortir en tuant l'app, mais c'est détecté.
+7. Démonstration sur simulateur : la clé du parent y est **logicielle** et Face ID est simulé. S1, I6, E1 et L8 ne sont donc pas démontrés sur matériel réel.
+8. Démonstration sans droits administrateur : l'écran est remplacé par une mire de test (Debug uniquement).
 
 ## 8. Décisions à trancher au J2
 
