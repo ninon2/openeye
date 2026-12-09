@@ -23,7 +23,7 @@ jobs:
     name: verifications
     # Image en préversion chez GitHub, la seule qui propose la version d'Xcode du projet.
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -66,6 +66,22 @@ jobs:
 
       - name: Tests d'OpenEyeCore
         run: swift test --package-path OpenEyeCore
+
+      # xcodebuild compile en Release par défaut. La démonstration, elle, tourne en Debug : la mire de test,
+      # la mire caméra et la copie du texte du QR n'existent que dans ce build (#if DEBUG).
+      - name: Compiler l'app Mac (Debug, build de la démonstration)
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild build -workspace OpenEye.xcworkspace -scheme OpenEyeMac -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath "$RUNNER_TEMP/dd-mac-debug" CODE_SIGNING_ALLOWED=NO
+
+      - name: Compiler l'app iPhone (Debug, simulateur)
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild build -workspace OpenEye.xcworkspace -scheme OpenEyeIOS -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd-ios-debug" CODE_SIGNING_ALLOWED=NO
 
       # Sans signature : aucun certificat ni compte Apple n'est nécessaire.
       - name: Compiler l'app Mac
