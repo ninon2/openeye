@@ -263,7 +263,15 @@ final class ParentSession: ObservableObject {
 
     /// Bouton Arrêter ou passage en arrière-plan : Close, puis clés effacées des deux côtés.
     func stopViewing(reason: CloseReason) {
-        guard mode == .session else { return }
+        guard mode == .session else {
+            // Après une coupure, la session est déjà fermée : il reste à quitter l'écran « injoignable ».
+            if phase == .unreachable {
+                resetSession()
+                phase = macIdentity == nil ? .unpaired : .paired
+                status = "Visionnage arrêté."
+            }
+            return
+        }
         seal(.close, payload: CloseMessage(reason: reason).payload)
         let link = link
         // Laisse partir le Close avant de couper.

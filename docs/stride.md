@@ -161,6 +161,7 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 6. L'écran de blocage n'est pas un verrouillage de session macOS. Un enfant administrateur peut en sortir en tuant l'app, mais c'est détecté.
 7. Démonstration sur simulateur : la clé du parent y est **logicielle** et Face ID est simulé. S1, I6, E1 et L8 ne sont donc pas démontrés sur matériel réel.
 8. Démonstration sans droits administrateur : l'écran est remplacé par une mire de test (Debug uniquement).
+9. La caméra est incrustée dans l'image de l'écran, envoyée seulement quand celui-ci change. Sur un écran immobile, la vignette caméra vue par le parent peut rester figée. Déduit du code, non observé ; la mire, toujours animée, ne le montre pas.
 
 ## 8. Décisions à trancher au J2
 
