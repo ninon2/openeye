@@ -26,6 +26,8 @@ final class ParentSession: ObservableObject {
     /// Résultat de la vérification de l'ancre du journal, à lire par le parent.
     @Published private(set) var journalNotice: String?
     @Published private(set) var hasVideo = false
+    /// Secondes écoulées depuis la dernière image reçue (STRIDE T2). Les signaux de vie ne la remettent pas à zéro.
+    @Published private(set) var imageAge = 0
     /// Résultat de la dernière commande Verrouiller / Déverrouiller, à afficher au parent.
     @Published private(set) var commandNotice: String?
     /// Une commande est en cours : les boutons sont désactivés jusqu'au résultat.
@@ -62,6 +64,7 @@ final class ParentSession: ObservableObject {
     private var lastKeepalive: ContinuousClock.Instant
     private var assembler = FrameAssembler()
     private var needsKeyFrame = true
+    private var lastFrame: ContinuousClock.Instant?
 
     // Ancre du journal (docs/protocole.md §5)
     private var anchorBaseline: JournalAnchor?
@@ -367,6 +370,10 @@ final class ParentSession: ObservableObject {
             guard let frame = try assembler.add(payload, now: clock.now) else { return }
             if needsKeyFrame && !frame.isKeyFrame { return }
             needsKeyFrame = !renderer.display(frame)
+            if !needsKeyFrame {
+                lastFrame = clock.now
+                imageAge = 0
+            }
             if !hasVideo && !needsKeyFrame { hasVideo = true }
         } catch {
             needsKeyFrame = true
@@ -603,6 +610,10 @@ final class ParentSession: ObservableObject {
         guard mode == .session, sessionReady, channel != nil else { return }
         assembler.purge(now: now)
         if lastKeepalive.duration(to: now) >= Limits.heartbeatPeriod { sendKeepalive() }
+        if let lastFrame {
+            let age = Int(lastFrame.duration(to: now).components.seconds)
+            if age != imageAge { imageAge = age }
+        }
         if phase == .viewing, lastAuthenticated.duration(to: now) >= Limits.unreachableAfter {
             phase = .unreachable
             status = "Mac injoignable : aucun signe depuis 6 s (plusieurs causes possibles)."
@@ -668,6 +679,8 @@ final class ParentSession: ObservableObject {
         needsKeyFrame = true
         renderer.clear()
         hasVideo = false
+        lastFrame = nil
+        imageAge = 0
         captureNotice = nil
         anchorBaseline = nil
         anchorRequestedAt = nil

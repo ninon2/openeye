@@ -199,6 +199,14 @@ private struct ViewerView: View {
                         .font(.title3.bold()).foregroundStyle(.yellow)
                 }
             }
+            if session.hasVideo {
+                // Information, pas une alarme : un écran immobile n'envoie pas de nouvelle image.
+                Text(session.imageAge < 2
+                     ? "Dernière image reçue à l'instant"
+                     : "Dernière image reçue il y a \(session.imageAge) s (normal si l'écran ne bouge pas)")
+                    .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
             if session.phase == .unreachable {
                 Text(session.status).font(.callout).multilineTextAlignment(.center)
                 Button("Relancer le visionnage (Face ID)") { session.startViewing() }

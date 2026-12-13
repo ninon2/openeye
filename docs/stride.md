@@ -72,7 +72,7 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 | ID | Menace | Flux | Contre-mesure | Vérification |
 |---|---|---|---|---|
 | T1 | Un paquet vidéo ou heartbeat est modifié en transit | F1, F2 | AES-GCM : le tag d'authentification couvre le contenu, et l'en-tête (version, type, compteur, horodatage) passe en données associées (AAD). | X : un bit modifié dans le chiffré ou l'en-tête provoque un refus. |
-| T2 | L'enfant modifie l'app Mac pour envoyer une image figée ou un autre écran | F1 | Indicateur de fraîcheur côté iPhone (horodatage, compteur, âge de la dernière image). **Limite :** un enfant administrateur qui modifie l'app reste hors de portée. | D : l'âge de l'image s'affiche, avec une alerte si le flux gèle. |
+| T2 | L'enfant modifie l'app Mac pour envoyer une image figée ou un autre écran | F1 | L'iPhone affiche l'âge de la dernière image reçue. **Limites :** pas d'alerte automatique, car un écran immobile n'envoie pas non plus de nouvelle image ; un enfant administrateur qui modifie l'app reste hors de portée. | D : flux arrêté → l'âge affiché augmente. |
 | T3 | Un paquet est supprimé ou réordonné pour masquer une période | F1, F2 | Le compteur révèle les trous. Un heartbeat manquant déclenche une alerte (voir D1). | X : un trou de compteur est signalé. |
 | T4 | Le journal est modifié après coup | stockage | Les entrées sont signées et chaînées par SHA-256. **Limite :** la suppression de la fin du journal n'est détectable qu'avec un point d'ancrage externe (décision J2). | X : une entrée modifiée ou retirée au milieu casse la vérification. |
 
@@ -81,7 +81,7 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 | ID | Menace | Contre-mesure | Vérification |
 |---|---|---|---|
 | R1 | Le parent nie avoir regardé l'écran | Chaque ouverture et chaque fin de visionnage est inscrite au journal avec la signature Face ID et Secure Enclave du parent. L'enfant peut consulter ce journal. | X : l'entrée contient une signature vérifiable avec la clé du parent. |
-| R2 | L'enfant nie avoir coupé la supervision | Les coupures (heartbeat perdu, arrêt de l'app, refus de permission) sont journalisées des deux côtés. | D : une fermeture de l'app Mac apparaît au journal de l'iPhone. |
+| R2 | L'enfant nie avoir coupé la supervision | Le journal signé du Mac consigne la fin de session (arrêt, perte du heartbeat) et les refus de permission ; l'iPhone en vérifie l'ancre et affiche « Mac injoignable ». **Limites :** l'iPhone ne tient pas de journal ; une app Mac tuée ne peut rien écrire à cet instant, la trace est alors une session ouverte sans fermeture, suivie d'un nouveau démarrage de l'app. | D : perte du heartbeat → session fermée au journal du Mac. |
 
 ### I — Divulgation
 
@@ -140,7 +140,7 @@ Colonne « Vérification » : le test qui prouve la contre-mesure, en XCTest (X)
 | L6 | D | Un attaquant verrouille l'écran en boucle | Seules les commandes signées par le parent passent (L1). Les commandes sont limitées en débit et journalisées. | X : rafale de commandes non signées sans effet. |
 | L7 | E | Rejeu d'une ancienne commande « Verrouiller » ou « Déverrouiller » | Défi à usage unique émis par le Mac, compteur, horodatage, et commande déjà vue refusée. | **Démo J5** : rejouer une commande capturée → refus visible. |
 | L8 | E | Quelqu'un prend l'iPhone déverrouillé et bloque le Mac | Face ID à **chaque** commande, sans réutilisation de l'authentification. | D : Face ID annulé → aucune commande envoyée. |
-| L9 | T | L'enfant tue l'app pour sortir du blocage | **Limite :** non empêchable par un administrateur. La coupure est détectée par le heartbeat (D1) et journalisée. | D : app tuée → alerte « Mac injoignable ». |
+| L9 | T | L'enfant tue l'app pour sortir du blocage | **Limite :** non empêchable par un administrateur. La coupure est détectée par le heartbeat (D1) sur l'iPhone ; au journal du Mac, elle laisse une session ouverte sans fermeture (voir R2). | D : app tuée → alerte « Mac injoignable ». |
 
 ## 6. Transparence (A7) : contrôles non cryptographiques
 
