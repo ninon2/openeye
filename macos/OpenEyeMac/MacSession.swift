@@ -665,7 +665,9 @@ final class MacSession: ObservableObject {
             link.disconnect()
             return
         }
-        guard rejectDisconnect == nil, pairing == nil else { return }
+        // Pas de test sur `pairing` ici : un appairage raté est abandonné juste APRÈS cet appel, et la coupure
+        // doit quand même être programmée. C'est la tâche qui protège un appairage encore en cours.
+        guard rejectDisconnect == nil else { return }
         rejectDisconnect = Task {
             try? await Task.sleep(for: .milliseconds(300))
             rejectDisconnect = nil
