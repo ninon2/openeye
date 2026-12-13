@@ -34,7 +34,8 @@ version(1) = 0x01 | pairingID(16, aléatoire) | K_pair(32, aléatoire) | expiry(
 ```
 
 - `pairingID` et `K_pair` sont générés par `SymmetricKey(size: .bits256)` / `SecRandomCopyBytes`. Ils sont **à usage unique** et le Mac les oublie dès la fin de la tentative (succès, échec ou expiration).
-- `expiry` = maintenant + 120 s. Le QR disparaît de l'écran à l'expiration.
+- `expiry` = maintenant + 120 s : c'est le délai pour **scanner**. Le QR disparaît à l'expiration, ou dès la réception d'un `PairRequest` valide.
+- Après ce `PairRequest` valide, l'appairage a **5 min** (valeur à valider) pour Face ID et la comparaison des codes : le secret est consommé, il n'y a plus rien à photographier.
 - **Pourquoi le secret `K_pair` :** sans lui, n'importe quel appareil à portée pourrait lancer un appairage (spam, D2). Avec lui, l'attaquant doit avoir **vu** le QR (S4), dans les 120 s.
 
 ### 2.2 Échanges (en clair sur le réseau, mais authentifiés)
@@ -75,6 +76,8 @@ Seules des clés publiques et des nonces circulent : la confidentialité n'est p
 - `TP = SHA256("OpenEye/v1/pair-transcript" ‖ lp(pairingID) ‖ lp(M_pub) ‖ lp(P_pub) ‖ lp(nI) ‖ lp(nM))`
 - `SAS(TP) = (UInt32 big-endian des 4 premiers octets de SHA256("OpenEye/v1/sas" ‖ TP)) mod 1 000 000`, affiché sur 6 chiffres.
 
+**Ordre des deux confirmations :** le parent peut confirmer le code d'abord sur l'iPhone ou d'abord sur le Mac. Si `PairAccept` arrive avant le clic sur l'iPhone, il est gardé en mémoire et vérifié au clic : rien n'est enregistré avant. Une coupure après sa réception ne fait pas échouer l'appairage.
+
 **Pourquoi un engagement `C` avant de révéler `nI` :** sans lui, un attaquant placé au milieu, qui aurait aussi photographié le QR, pourrait essayer des millions de nonces hors ligne jusqu'à obtenir **le même code à 6 chiffres** des deux côtés : 10⁶ essais prennent quelques millisecondes. Avec l'engagement, chaque camp fixe son nonce **avant** de connaître celui de l'autre. L'attaquant n'a donc qu'**une** chance sur un million, et une seule tentative puisque le QR est à usage unique. C'est le principe de la « comparaison numérique » de Bluetooth.
 
 **Pourquoi le Mac signe `PairAccept` :** l'iPhone vérifie que le Mac du QR a bien accepté **sa** clé `P_pub`. Si un intrus a appairé sa propre clé à la place, la signature porte sur une autre `P_pub` et l'iPhone affiche un échec : la tentative d'attaque devient visible.
@@ -90,6 +93,8 @@ Seules des clés publiques et des nonces circulent : la confidentialité n'est p
 ## 3. Ouverture d'une session de visionnage (à chaque fois, tâche 12)
 
 **Objectif :** prouver à chaque visionnage que c'est le parent (Face ID et Secure Enclave) et le bon Mac, puis dériver des **clés neuves**.
+
+Un visionnage comprend l'écran **et la caméra** du Mac ([architecture.md](architecture.md) §7.2).
 
 ```text
  iPhone (initiateur)                                                     Mac (répondeur)
@@ -233,6 +238,7 @@ Chaque étape **jette** le paquet en cas d'échec. Rien n'est modifié dans l'é
 
 ### 4.5 Vidéo : découpage et réassemblage (D3)
 
+- La caméra n'a ni message ni flux propre : elle est incrustée dans l'image de l'écran avant l'encodage. En Debug, la mire emprunte le même chemin.
 - Une image H.264 encodée (format AVCC) est découpée en fragments de 16 Kio au plus.
 - `flags` bit 0 = image clé. `VideoParams` est envoyé avant chaque image clé.
 - **Réassemblage :**
@@ -285,7 +291,7 @@ Le `Heartbeat` (toutes les 2 s) transporte `journalSeq` et `journalHead` (hash d
 
 **Pourquoi :** c'est le « point d'ancrage externe » qui manquait pour détecter une **troncature** du journal (STRIDE T4), voir [journal.md](journal.md).
 
-## 6. Extension J4 : commandes Verrouiller / Déverrouiller
+## 6. Commandes Verrouiller / Déverrouiller (MVP)
 
 Une commande ne réutilise **pas** la signature de session : chaque commande a son propre défi et son propre Face ID (E1, L8).
 

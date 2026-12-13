@@ -22,8 +22,8 @@ Statut : **brouillon B, à relire par A** · Références : [stride.md](stride.m
 
 **Sens des flux :**
 
-- Vidéo et heartbeat : Mac → iPhone.
-- Autorisation de visionnage, keepalive et (extension) commandes : iPhone → Mac.
+- Vidéo (écran, avec la caméra en vignette) et heartbeat : Mac → iPhone.
+- Autorisation de visionnage, keepalive et commandes Verrouiller / Déverrouiller : iPhone → Mac.
 - Appairage : une seule fois, QR (canal visuel) puis échange réseau.
 
 ## 2. Découpage en trois parties
@@ -31,7 +31,7 @@ Statut : **brouillon B, à relire par A** · Références : [stride.md](stride.m
 | Partie | Contenu | Pourquoi ce découpage |
 |---|---|---|
 | **OpenEyeCore** | Format des paquets, validation, handshake, canal chiffré, anti-rejeu, appairage (QR, code de vérification), journal chaîné | Tout le code de sécurité est **au même endroit**, partagé par les deux apps et **testable par XCTest sans appareil**. Le même code chiffre côté Mac et déchiffre côté iPhone : pas de divergence possible. |
-| **OpenEyeMac** | Capture, encodage, indicateur, transport côté Mac, stockage de la clé du Mac, journal, interface d'appairage et de révocation | Tout ce qui dépend de macOS (ScreenCaptureKit, AppKit). |
+| **OpenEyeMac** | Capture de l'écran et de la caméra, écran de blocage, encodage, indicateur, transport côté Mac, stockage de la clé du Mac, journal, interface d'appairage et de révocation | Tout ce qui dépend de macOS (ScreenCaptureKit, AppKit). |
 | **OpenEyeIOS** | Lecture du QR, Face ID et Secure Enclave, Keychain, transport côté iPhone, décodage et affichage, alerte | Tout ce qui dépend d'iOS (LocalAuthentication, AVFoundation). |
 
 **Règle de dépendance :** les apps dépendent d'OpenEyeCore, jamais l'inverse. OpenEyeCore n'importe que `Foundation` et `CryptoKit`. Pas d'UI, pas de Multipeer, pas de Secure Enclave directement.
@@ -76,8 +76,10 @@ Statut : **brouillon B, à relire par A** · Références : [stride.md](stride.m
 **Règles d'échec sûr (transparence) :**
 
 1. L'indicateur s'affiche **avant** le démarrage de la capture. Si l'indicateur échoue, la capture ne démarre pas.
-2. À l'arrêt, la capture est stoppée **avant** que l'indicateur disparaisse.
+2. À l'arrêt, la caméra s'éteint en premier, puis la capture est stoppée, **avant** que l'indicateur disparaisse.
 3. Toute erreur (déchiffrement en rafale, transport perdu, keepalive de l'iPhone absent, permission retirée) mène à l'état **Arrêt** : la capture est coupée et les clés de session sont effacées.
+
+**Écran de blocage :** il n'est pas un état de session. Une commande reçue pendant la diffusion l'affiche, il survit à la fin du visionnage et disparaît à l'échéance ou sur « Déverrouiller ». Le bandeau de partage reste au-dessus de lui.
 
 **Pourquoi :** avec cet ordre, il n'existe aucun instant où l'écran est capturé sans indicateur visible (STRIDE A7). Et si l'iPhone disparaît, le Mac arrête de diffuser au lieu d'envoyer l'écran dans le vide (minimisation).
 
@@ -106,7 +108,7 @@ Statut : **brouillon B, à relire par A** · Références : [stride.md](stride.m
 | Clé publique du parent (côté Mac) | Keychain du Mac | Idem | |
 | Clés de session, clés éphémères | **Mémoire uniquement** | Effacées à la fin de la session | Jamais écrites sur disque : la confidentialité persistante est préservée. |
 | Journal | Fichier dans le conteneur sandbox du Mac, plus une ancre côté iPhone | Signé et chaîné, voir [journal.md](journal.md) | |
-| Images de l'écran | **Mémoire vive uniquement**, sur les deux appareils | Voir §7.1 | Le parent regarde en direct, rien n'est enregistré. |
+| Images de l'écran et de la caméra | **Mémoire vive uniquement**, sur les deux appareils | Voir §7.1 | Le parent regarde en direct, rien n'est enregistré. |
 
 **Compte macOS :** le Mac est utilisé en session **Invité**, dont le dossier est effacé à la déconnexion. Clé du Mac, appairage et journal n'y survivent pas. L'iPhone refuse alors le Mac dont la clé a changé (S2), et il faut réappairer. Aucun compte permanent n'est possible : le journal ne vaut preuve que pendant une séance (limite assumée).
 
@@ -157,13 +159,36 @@ Le parent regarde **en direct**. Aucune image ni vidéo n'est écrite sur le dis
 
 **Limite :** une capture d'écran faite par le parent ne peut pas être empêchée (I5).
 
+### 7.2 Caméra : une vignette dans l'image
+
+La caméra du Mac est ouverte pendant tout le visionnage et incrustée en bas à droite de l'image de l'écran (30 % de la largeur), avant l'encodage. Le parent reçoit **un seul flux H.264** : le protocole ne change pas.
+
+1. Le bandeau passe à « Écran ET caméra partagés » **avant** l'ouverture de la caméra.
+2. Autorisation macOS (demandée à l'enfant au premier usage), puis ouverture en 640 × 480 au plus, sans micro.
+3. Pour des images réelles, `CAMERA_STARTED` est écrit au journal **avant** qu'elles ne partent. Sans trace, pas de caméra.
+4. Après chaque attente, on vérifie que le même visionnage est toujours en cours : sinon la caméra n'est pas ouverte, ou est refermée.
+5. À la fin, la caméra s'éteint en premier (`CAMERA_STOPPED`).
+
+Caméra refusée ou absente : écran seul en Release, vignette « MIRE CAMÉRA » en Debug.
+
+**Limite :** la signature d'ouverture de session ne nomme pas la caméra. Elle autorise le visionnage, qui comprend les deux (le texte de Face ID le dit).
+
+### 7.3 Mire de test (builds Debug uniquement)
+
+Si macOS refuse la capture d'écran (Mac sans droits administrateur), un build Debug envoie une image dessinée par l'app, marquée « MIRE DE TEST », à 960 × 600 et 10 images/s. Elle suit le même encodage, chiffrement et affichage. L'écran n'est pas lu, le refus est journalisé et le Mac indique que la mire est envoyée. Le code de la mire est absent des builds Release, où un refus arrête la session. Voir [materiel.md](materiel.md#limites-de-la-démonstration).
+
 ## 8. Paramètres globaux
 
 Toutes ces valeurs vivent dans `OpenEyeCore/Wire/Limits`. Elles sont **initiales, à recalibrer après mesures**.
 
 | Paramètre | Valeur | Raison |
 |---|---|---|
-| Validité du QR d'appairage | 120 s | Laisse le temps de scanner, mais limite l'intérêt d'une photo du QR (S4). |
+| Validité du QR d'appairage | 120 s | Délai pour scanner : limite l'intérêt d'une photo du QR (S4). |
+| Fin d'appairage après une demande valide | 5 min | Face ID et comparaison des codes. Le secret du QR est déjà consommé et le QR a disparu. À valider. |
+| Paquets invalides avant toute session | 3 | La connexion du pair est coupée, l'appairage en cours reste intact. |
+| Plafond du verrouillage | 15 min | Imposé par le Mac (L5). À valider. |
+| Défi de commande `nC` | 30 s, usage unique | L7 |
+| Intervalle minimal entre deux défis de commande | 2 s | L6 |
 | Délai connexion → `Hello` | 10 s | Étape automatique : un intrus ne garde pas la connexion unique du Mac (D2). |
 | Délai `Challenge` → `Auth` (validité de `nM`) | 30 s | Le temps de passer Face ID, puis le défi expire (E2). |
 | Période du heartbeat (Mac → iPhone) | 2 s | |

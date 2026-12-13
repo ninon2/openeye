@@ -2,6 +2,8 @@
 
 ## 1. Préparer le Mac et l’iPhone
 
+> **Sur les Mac de l’école** (différents à chaque cours, session Invité, sans droits administrateur, compte Apple personnel bloqué), l’installation sur iPhone est impossible : ignore le compte Apple (étape 3 ci-dessous) et la section 3, et utilise le simulateur iPhone avec un build Debug. Voir [essais-simulateur.md](essais-simulateur.md) et [materiel.md](materiel.md#limites-de-la-démonstration).
+
 1. Note les versions de macOS et iOS, le modèle d’iPhone, la disponibilité de Face ID et celle de la Secure Enclave sur le Mac si vous envisagez de l’utiliser pour son identité. L’iPhone physique est indispensable pour valider Face ID et la protection matérielle des clés.
 2. Installe une version de Xcode compatible avec les deux appareils, ouvre-la et termine l’installation des composants iOS et macOS. Dans **Xcode > Settings > Locations**, sélectionne les Command Line Tools de ce Xcode. Vérifie avec `xcodebuild -version` et `swift --version`. Le socle utilise un manifeste Swift 5.9 et des cibles provisoires iOS 17 et macOS 14, à confirmer avec les appareils.
 3. Dans **Xcode > Settings > Accounts**, ajoute ton compte Apple. Une fois l’inscription gratuite acceptée, ce compte apparaît comme **Personal Team**. Les profils de provisionnement gratuit expirent après sept jours. La veille de la soutenance, reconstruis puis réinstalle et relance l’app sur l’iPhone. [Compte développeur Apple](https://developer.apple.com/help/account/basics/about-your-developer-account/)
@@ -44,17 +46,17 @@ openeye/
 
 ## 4. Déclarer et vérifier les permissions
 
-Les chaînes `Info.plist` expliquent l’accès. Le système demande l’autorisation au moment où le code appelle la fonctionnalité. Les écrans du socle n’appellent aucune de ces API.
+Les chaînes `Info.plist` expliquent l’accès. Le système demande l’autorisation au moment où le code appelle la fonctionnalité.
 
 | Où | Clé ou réglage | Accès et moindre privilège |
 |---|---|---|
 | iPhone | `NSCameraUsageDescription` | Lire le QR affiché par le Mac dans l’écran d’appairage seulement. Arrêter la caméra après lecture ou annulation. La lecture QR n’utilise pas le micro. |
-| iPhone | `NSFaceIDUsageDescription` | Autoriser la signature d’une commande sensible via LocalAuthentication et le contrôle d’accès de la clé. Demander l’autorisation au moment du geste, et traiter l’annulation ou l’indisponibilité par un refus de la commande. |
+| iPhone | `NSFaceIDUsageDescription` | Autoriser la signature de chaque visionnage et de chaque commande via LocalAuthentication et le contrôle d’accès de la clé. Demander l’autorisation au moment du geste, et traiter l’annulation ou l’indisponibilité par un refus de la commande. |
 | iPhone et Mac | `NSLocalNetworkUsageDescription` et `NSBonjourServices` | Découvrir l’autre appareil et établir la connexion au moment de l’appairage ou d’une séance. Pour `serviceType = "openeye"` avec Multipeer, l’entrée exacte est `_openeye._tcp`, dans un tableau. Tester sur l’iPhone physique et sur le macOS de l’équipe, y compris le refus. |
 | Mac | `NSScreenCaptureUsageDescription` et autorisation système | Expliquer la capture sur les SDK qui documentent cette clé. Avec ScreenCaptureKit, démarrer depuis une action locale visible. Selon la version de macOS et le parcours ScreenCaptureKit, suivre l’invite ou le sélecteur système. Si le système demande un réglage, ouvrir **Réglages Système > Confidentialité et sécurité > Enregistrement de l’écran** ou **Enregistrement de l’écran et de l’audio du système**, autoriser OpenEye si nécessaire et relancer à la demande de macOS. Limiter la source et désactiver l’audio dans la configuration de capture. |
 | Mac | **Signing & Capabilities > App Sandbox > Network** | Lorsque le transport est branché, ouvrir **Incoming Connections** si le Mac écoute et **Outgoing Connections** si le Mac initie des connexions, selon le mode validé au J2. Ces droits sandbox et l’autorisation de confidentialité réseau servent des contrôles distincts. |
 | Bluetooth | `NSBluetoothAlwaysUsageDescription` si une API Bluetooth directe le requiert | Multipeer gère ses supports. Tester son comportement sur les appareils sans introduire Core Bluetooth. Si un ajout autorisé utilise directement une API Bluetooth, ajouter la chaîne « OpenEye utilise le Bluetooth pour trouver un appareil OpenEye proche lors de l’appairage », et, si nécessaire, le droit App Sandbox Bluetooth sur le Mac. Valider d’abord la nécessité et la compatibilité avec les frameworks imposés. |
-| Mac, extension webcam | `NSCameraUsageDescription` et droit **Camera** dans **App Sandbox** | Ajouter ces déclarations lors de l’extension. Demander l’accès au premier usage depuis une action visible et laisser la webcam désactivée par défaut. |
+| Mac | `NSCameraUsageDescription` et droit **Camera** dans **App Sandbox** | Déjà déclarés. L’accès est demandé au premier visionnage. La caméra est ensuite partagée pendant **tout** le visionnage, jamais en dehors, avec le bandeau « Écran ET caméra ». Sans micro, rien n’est enregistré. Un refus donne l’écran seul (en Debug, une mire caméra). |
 
 Sources Apple pour les déclarations et l’autorisation système. [Ressources protégées](https://developer.apple.com/documentation/bundleresources/protected-resources), [Confidentialité réseau et Bonjour](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy), [Multipeer Connectivity](https://developer.apple.com/documentation/multipeerconnectivity), [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit), [Sandbox macOS](https://developer.apple.com/documentation/xcode/configuring-the-macos-app-sandbox).
 

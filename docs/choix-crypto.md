@@ -28,5 +28,5 @@ Statut : **brouillon B, à relire par A** · Règle : **aucune crypto maison**, 
 
 1. La Secure Enclave du Mac est-elle disponible ? Cela dépend du **modèle de Mac** (puce Apple ou puce T2), à communiquer.
 2. Le Keychain « data protection » est-il accessible depuis l'app Mac sandboxée avec un compte gratuit ?
-3. Face ID refuse-t-il bien sans repli sur le code avec `.biometryCurrentSet` ? Test sur l'iPhone 13.
+3. Face ID refuse-t-il bien sans repli sur le code avec `.biometryCurrentSet` ? **Non vérifié** : aucun iPhone réel n'est utilisable avec les Mac de l'école. Sur simulateur, la clé du parent est logicielle ([materiel.md](materiel.md#limites-de-la-démonstration)).
 4. Le surcoût réel, en octets et en temps, du chiffrement par paquet, mesuré avec A.

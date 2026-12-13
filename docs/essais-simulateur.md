@@ -1,6 +1,6 @@
 # Essais sur simulateur (sans iPhone ni droits administrateur)
 
-Fiche de répétition. **La démo finale se fait sur le vrai iPhone 13** : vrai Face ID, vraie Secure Enclave, aucune commande à taper.
+Fiche de répétition **et de démonstration**. Les Mac de l'école bloquent tout compte Apple personnel : la démo finale se fait aussi sur le simulateur, avec un build **Debug** (limites : [materiel.md](materiel.md#limites-de-la-démonstration)).
 Sur simulateur, il n'y a ni Secure Enclave (clé logicielle de repli) ni visage : ces essais vérifient le parcours, pas la sécurité matérielle.
 
 ## 1. Face ID sur le simulateur

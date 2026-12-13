@@ -18,8 +18,8 @@ Pour chaque ligne, j’ajoute une date et un lien vers la preuve (document, PR, 
 | ⬜ | 02 | Je fixe les dates, les échéances école et les créneaux Mac/iPhone, puis je fais valider le calendrier par ma camarade. | Capture : backlog prêt, mais aucune trace des dates. J’ajoute le calendrier et son lien ici. |
 | 🟠 | 03 | Je complète et remets la fiche sujet avec le scénario, le périmètre MVP et l’inversion des rôles. | Capture : ma camarade a préparé la trame (PR #2). Je complète, fais relire et archive la fiche. |
 | 🟠 | 04 | J’obtiens et archive l’accord écrit de l’enseignant sur les rôles inversés et le MVP. | Capture : accord oral seulement. Je demande la confirmation écrite et note la date de relance. |
-| ⬜ | 06 | Je documente les données, la notice destinée à l’enfant, la durée de conservation et le besoin éventuel d’AIPD. | Capture : aucune trace. Je distingue la démo sur données fictives d’un usage réel. |
-| 🟠 | 07 | Je tiens le journal IA et vérifie le flux Git/revue autour de `main`. | Capture : entrées du 23/11 manquantes. Je complète le journal et vérifie les règles réellement disponibles sur la forge. |
+| 🟡 | 06 | Je documente les données, la notice destinée à l’enfant, la durée de conservation et le besoin éventuel d’AIPD. | Première analyse dans le [dossier RGPD (PDF)](rapport-rgpd.pdf). Restent à valider : base légale selon le scénario, webcam, durée de conservation et décision AIPD avec l’encadrant. |
+| 🟡 | 07 | Je tiens le journal IA et vérifie le flux Git/revue autour de `main`. | J’ai ajouté mes séances récentes au [journal IA](journal-ia.md) ; je relis les entrées avant la remise et conserve les preuves de revue GitHub. |
 | 🟠 | 10 | Je vérifie les livrables J1, réexplique le STRIDE et consigne la démonstration sur iPhone. | Capture : à faire après les tâches 03–09 ; je lie les preuves et réserves. |
 
 ## J2 — Architecture, faisabilité et revue
@@ -42,18 +42,18 @@ Pour chaque liaison livrée, je conserve le build/commit testé, le scénario, l
 
 | État | Nº | Action de A | Preuve / prochaine étape |
 |---|---:|---|---|
-| 🟠 | 20 | J’attaque le codec : mauvais type, version, taille, longueur, troncature et données incohérentes. | Capture : tests annoncés non exécutés. Je complète la recette négative et crée un ticket par défaut. |
+| 🟠 | 20 | J’attaque le codec : mauvais type, version, taille, longueur, troncature et données incohérentes. | Les XCTest du Core passent dans la [CI GitHub, PR #18 / run #25](https://github.com/ninon2/openeye/actions/runs/48273300451). Je relis les cas couverts ; ma recette red team n’est pas close par le seul résultat CI. |
 | ⬜ | 21 | Je teste les QR expirés, réutilisés ou photographiés, les mauvais codes et les empreintes/appareils différents. | Je consigne acceptation/refus, expiration et révocation. |
 | ⬜ | 22 | Je vérifie que clés et sauvegardes n’exposent pas de secrets et teste les refus Face ID. | Je consigne mes observations sans extraire ni publier de clés. |
-| ⬜ | 23 | Je teste le rejeu, le paquet modifié, le mauvais tag, le compteur invalide, l’ancienne session et le faux pair. | Je relie chaque test à la menace, au résultat et au ticket éventuel. |
+| 🟠 | 23 | Je teste le rejeu, le paquet modifié, le mauvais tag, le compteur invalide, l’ancienne session et le faux pair. | La suite XCTest correspondante passe dans la [CI GitHub, PR #18 / run #25](https://github.com/ninon2/openeye/actions/runs/48273300451). Cela valide les tests du Core, pas ma recette d’attaque ni la liaison entre les apps. |
 | ⬜ | 24 | Je teste la coupure réseau, la reconnexion, le second appareil et la surcharge contrôlée. | Je vérifie la réauthentification et l’état visible après perte de connexion. |
 | ⬜ | 25 | Je cherche une capture sans indicateur et vérifie l’arrêt au refus et à l’arrêt explicite. | Je note les transitions observées sur Mac. |
 | ⬜ | 26 | Je vérifie le flux vidéo et confirme qu’aucune image n’est enregistrée ou affichée après l’arrêt. | J’utilise un écran de test et des données fictives, puis je note les limites. |
 | ⬜ | 27 | Je teste Face ID annulé, autorisation ancienne et rejeu d’une commande signée. | Je vérifie qu’aucune commande ne s’exécute sans autorisation fraîche. |
 | ⬜ | 28 | Je ferme l’app ou coupe le réseau et mesure le délai et le texte de l’alerte heartbeat. | Je distingue la perte de contact de sa cause, qui n’est pas toujours connue. |
 | ⬜ | 29 | Je tente la modification, la suppression, le réordonnancement et la troncature du journal. | Je vérifie ce qui est détecté et consigne les limites de la chaîne. |
-| ⬜ | 30 | Je tiens la matrice de recette, ouvre un ticket par faille et reteste les corrections livrées. | Je relie chaque résultat à la PR, au ticket et au build testé. |
-| ⬜ | 31 | Je rejoue le parcours complet sur le build de référence après stabilisation. | J’archive commit/version, appareils, conditions et résultats. |
+| 🟠 | 30 | Je tiens la matrice de recette, ouvre un ticket par faille et reteste les corrections livrées. | Le [rapport d’audit (PDF)](rapport-audit-securite.pdf) distingue les tests CI réussis des attaques et essais d’application restant à documenter. J’ajoute un ticket pour chaque échec réel. |
+| 🟡 | 31 | Je rejoue le parcours complet sur le build de référence après stabilisation. | Je confirme qu’un essai global de l’application a déjà réussi. Je rattache ce résultat au commit/build, aux appareils, aux versions, aux étapes et à une preuve expurgée ; si le build final diffère, je rejoue le parcours. |
 | ⬜ | 32 | Je prépare et vérifie la démonstration filmée avec données fictives et scénario de secours. | Je confirme que les preuves ne contiennent aucune donnée sensible. |
 
 ## J4 — Audit croisé et rapport
@@ -82,6 +82,9 @@ Pour chaque liaison livrée, je conserve le build/commit testé, le scénario, l
 | Date | Tâches modifiées | Décision, preuve ou blocage | Prochaine action |
 |---|---|---|---|
 | 23/11/2026 | États initiaux reportés de mes captures | État de départ à confirmer ; tâches 03/04/06/07 prioritaires selon mon bilan. | Je renseigne les dates, complète les preuves manquantes et mets à jour chaque tâche après revue/test. |
+| 27/11/2026 | 20, 23, 30 | Revue statique du premier MVP : cœur crypto et tests présents ; applications encore placeholders ; aucun test exécuté pendant cette revue. | Je discute les constats avant de sélectionner les tests ; je documente les décisions et résultats dans le [rapport d’audit (PDF)](rapport-audit-securite.pdf). |
+| 09/12/2026 | 06, 07, 20, 23, 30 | Première analyse RGPD créée en PDF ; journal IA complété ; run CI #25 de la PR #18 réussi (tests Core, builds Debug et standard). | Je fais valider les choix RGPD et le périmètre caméra/commandes avec B et l’encadrant ; je complète les essais d’application quand un Mac sera disponible. |
+| 09/12/2026 | 31, 38 | A confirme que l’essai global de l’application a déjà réussi ; les détails du build, des appareils, du scénario et de la preuve ne figurent pas encore dans les documents. Le rapport d’audit distingue maintenant cet essai des retests ciblés. | Je renseigne les détails de l’essai global et ne rejoue que les vérifications ciblées qui restent, sur le build à remettre. |
 
 ## Sources et distinction des consignes
 
